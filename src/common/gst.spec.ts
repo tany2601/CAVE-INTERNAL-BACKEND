@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { netSales } from '../admin/reports/finance.js';
-import { billGst, financialYear, gstPart, halfRate, invoiceNumber, isHaircutOrBeard, isValidGstin, modeOfService, serviceBuckets } from './gst.js';
+import { billGst, deriveInvoicePrefix, financialYear, gstPart, halfRate, invoiceNumber, isHaircutOrBeard, isValidGstin, modeOfService, serviceBuckets } from './gst.js';
 
 const paise = (n: number) => Math.round(n * 100);
 
@@ -106,9 +106,31 @@ describe('invoice numbers', () => {
     expect(financialYear(new Date('2027-04-01T00:30:00+05:30'))).toBe('27-28');
     expect(financialYear(new Date('2026-11-04T10:00:00Z'))).toBe('26-27');
   });
-  it('fit the 16 character limit and are in order', () => {
-    expect(invoiceNumber('26-27', 1)).toBe('CV/26-27/000001');
-    expect(invoiceNumber('26-27', 999999).length).toBeLessThanOrEqual(16);
+  it('belong to one branch: its own letters, the year and a running number from 1', () => {
+    expect(invoiceNumber('BTM', '26-27', 1)).toBe('BTM/26-27/00001');
+    expect(invoiceNumber('KAR', '26-27', 123)).toBe('KAR/26-27/00123');
+  });
+  it('fit the 16 character limit, even for the longest prefix and the last number', () => {
+    expect(invoiceNumber('KA12', '26-27', 99999)).toBe('KA12/26-27/99999');
+    expect(invoiceNumber('KA12', '26-27', 99999).length).toBeLessThanOrEqual(16);
+  });
+  it('refuse a number that would not fit or a bad prefix', () => {
+    expect(() => invoiceNumber('BTM', '26-27', 0)).toThrow();
+    expect(() => invoiceNumber('BTM', '26-27', 100000)).toThrow();
+    for (const bad of ['', 'B', 'btm', 'TOOLONG', 'B/M']) expect(() => invoiceNumber(bad, '26-27', 1), bad).toThrow();
+  });
+  it('make a different prefix for every branch, from the branch name', () => {
+    expect(deriveInvoicePrefix('CAVE BTM', 'BTM', [])).toBe('BTM');
+    expect(deriveInvoicePrefix('CAVE Karkala', 'KARKALA', [])).toBe('KAR');
+    expect(deriveInvoicePrefix('CAVE Koramangala', 'KORAMANGALA', [])).toBe('KOR');
+    expect(deriveInvoicePrefix('CAVE Moodbidre', 'MOODBIDRE', [])).toBe('MOO');
+    // two branches whose names start the same get different prefixes
+    const first = deriveInvoicePrefix('CAVE Karkala North', 'KN', []);
+    const second = deriveInvoicePrefix('CAVE Karkala South', 'KS', [first]);
+    const third = deriveInvoicePrefix('CAVE Karkala East', 'KE', [first, second]);
+    expect(new Set([first, second, third]).size).toBe(3);
+    for (const p of [first, second, third]) expect(p).toMatch(/^[A-Z0-9]{2,4}$/);
+    expect(deriveInvoicePrefix('', 'x', [])).toMatch(/^[A-Z0-9]{2,4}$/);
   });
   it('prints half the rate on each of CGST and SGST', () => {
     expect(halfRate(5)).toBe('2.5');

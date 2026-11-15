@@ -138,6 +138,28 @@ export class AdminAuthService {
     };
   }
 
+  /** Wrong guesses of the PIN on a "type your PIN again" screen are limited just like sign-in. (Answered as 400, not 401, so the app does not mistake it for an expired sign-in and log the admin out.) */
+  private readonly confirmThrottle = new LoginThrottle(5, 10 * 60 * 1000);
+
+  /**
+   * Asks the signed-in admin for their PIN again before something that cannot be undone. Throws when it is wrong
+   * (5 wrong tries lock it for 10 minutes); returns quietly when it is right.
+   */
+  async confirmPin(adminId: string, pin: string): Promise<void> {
+    if (this.confirmThrottle.lockedFor(adminId) > 0) {
+      throw new BadRequestException('Too many wrong PINs. Please wait a few minutes and try again.');
+    }
+    const admin = await this.prisma.user.findUnique({ where: { id: adminId }, include: { role: true } });
+    const valid =
+      !!admin && admin.isActive && admin.role?.name === 'ADMIN' && !!admin.pinHash && this.pinService.validatePin(pin) &&
+      (await this.pinService.verifyPin(pin, admin.pinHash));
+    if (!valid) {
+      this.confirmThrottle.fail(adminId);
+      throw new BadRequestException('That PIN is not correct.');
+    }
+    this.confirmThrottle.succeed(adminId);
+  }
+
   async login(dto: AdminLoginDto, clientIp = 'global') {
     const lockedFor = this.loginThrottle.lockedFor(clientIp);
     if (lockedFor > 0) {

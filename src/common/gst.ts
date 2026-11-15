@@ -229,5 +229,31 @@ export function financialYear(at: Date): string {
   return `${yy(start)}-${yy(start + 1)}`;
 }
 
-/** Invoice numbers are one running series for the GSTIN per financial year, at most 16 characters (Rule 46). */
-export const invoiceNumber = (fy: string, seq: number): string => `CV/${fy}/${String(seq).padStart(6, '0')}`;
+/**
+ * Invoice numbers: each branch has its own running series per financial year, starting from 1 -- `BTM/26-27/00001`.
+ * A prefix of at most 4 characters keeps the number within 16 characters (Rule 46). The prefix is different for
+ * every branch, so a number can never be issued twice across branches.
+ */
+export const MAX_INVOICE_SEQ = 99999;
+export function invoiceNumber(prefix: string, fy: string, seq: number): string {
+  if (!/^[A-Z0-9]{2,4}$/.test(prefix)) throw new Error('The invoice prefix must be 2 to 4 letters or digits.');
+  if (!Number.isInteger(seq) || seq < 1 || seq > MAX_INVOICE_SEQ) throw new Error('The invoice number is out of range.');
+  return `${prefix}/${fy}/${String(seq).padStart(5, '0')}`;
+}
+
+/**
+ * The letters a branch's invoice numbers start with, made from its name ("CAVE BTM" -> BTM, "CAVE Karkala" -> KAR).
+ * `taken` are the prefixes other branches already use; a clash gets a digit instead of the last letter (KA1, KA2 …).
+ */
+export function deriveInvoicePrefix(name: string, code: string, taken: Iterable<string>): string {
+  const used = new Set([...taken].map((t) => t.toUpperCase()));
+  const clean = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const fromName = clean(name.replace(/^\s*cave\b/i, ''));
+  const base = (fromName.length >= 2 ? fromName : clean(code) || 'BR').slice(0, 3).padEnd(2, 'X');
+  if (!used.has(base)) return base;
+  for (let i = 1; i <= 99; i += 1) {
+    const candidate = `${base.slice(0, 2)}${i}`;
+    if (!used.has(candidate)) return candidate;
+  }
+  throw new Error('Could not make a unique invoice prefix for this branch.');
+}

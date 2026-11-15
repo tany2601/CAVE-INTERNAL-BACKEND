@@ -25,6 +25,8 @@ import { AdminChecklistService } from './checklist/admin-checklist.service.js';
 import { AdminDiscountsController } from './discounts/admin-discounts.controller.js';
 import { AdminDiscountsService } from './discounts/admin-discounts.service.js';
 import { AdminGstController } from './gst/admin-gst.controller.js';
+import { AdminDatabaseController } from './database/admin-database.controller.js';
+import { AdminDatabaseService } from './database/admin-database.service.js';
 import { AdminUploadsController } from './uploads/admin-uploads.controller.js';
 import { AdminUploadsService } from './uploads/admin-uploads.service.js';
 import { AdminProductsController } from './products/admin-products.controller.js';
@@ -50,6 +52,7 @@ import { RolesGuard } from '../common/guards/roles.guard.js';
     AdminProductsController,
     AdminDiscountsController,
     AdminGstController,
+    AdminDatabaseController,
   ],
   providers: [
     AdminAuthService,
@@ -64,6 +67,7 @@ import { RolesGuard } from '../common/guards/roles.guard.js';
     AdminChecklistService,
     AdminUploadsService,
     AdminProductsService,
+    AdminDatabaseService,
     AdminDiscountsService,
     JwtAuthGuard,
     RolesGuard,

@@ -31,12 +31,16 @@ describe('GST on a closed bill', () => {
         findUnique: vi.fn().mockResolvedValue({ id: 's1', services: [], products: [] }),
       },
       customer: { update: vi.fn() },
-      invoiceCounter: { upsert: vi.fn(async () => ({ last: ++counter })) },
+      branchInvoiceCounter: { upsert: vi.fn(async () => ({ last: ++counter })) },
       sessionService: { deleteMany: vi.fn(), createMany: vi.fn() },
       sessionProduct: { deleteMany: vi.fn(), createMany: vi.fn() },
     };
     prisma = {
-      branch: { findUnique: vi.fn().mockResolvedValue({ id: 'b1', name: 'B', isActive: true }) },
+      branch: {
+        findUnique: vi.fn().mockResolvedValue({ id: 'b1', name: 'CAVE Karkala', code: 'KARKALA', isActive: true, invoicePrefix: 'KAR' }),
+        findMany: vi.fn().mockResolvedValue([]),
+        updateMany: vi.fn(),
+      },
       session: { findUnique: vi.fn() },
       branchServicePricing: { findMany: vi.fn(async ({ where }: any) => menu.filter((m) => where.id.in.includes(m.id))) },
       $transaction: vi.fn(async (fn: any) => fn(tx)),
@@ -166,8 +170,8 @@ describe('GST on a closed bill', () => {
     open();
     await service.closeSession(reqUser, 's1', dto({ services: ids('p-hc') }));
     const [first, second] = invoiceWritten();
-    expect(first).toMatch(/^CV\/\d\d-\d\d\/000001$/);
-    expect(second).toMatch(/^CV\/\d\d-\d\d\/000002$/);
+    expect(first).toMatch(/^KAR\/\d\d-\d\d\/00001$/);
+    expect(second).toMatch(/^KAR\/\d\d-\d\d\/00002$/);
     expect(first.length).toBeLessThanOrEqual(16);
     expect(prisma.$transaction).toHaveBeenCalledTimes(2);
   });
@@ -177,14 +181,14 @@ describe('GST on a closed bill', () => {
     open();
     await service.closeSession(reqUser, 's1', dto({ services: ids('p-hc') }));
     expect(claimed()).toMatchObject({ gstin: null, gstServicesCgst: 0, gstProductsCgst: 0, totalAmount: 300 });
-    expect(tx.invoiceCounter.upsert).not.toHaveBeenCalled();
+    expect(tx.branchInvoiceCounter.upsert).not.toHaveBeenCalled();
   });
 
   it('editing an issued invoice keeps its own rates, even if the settings changed since', async () => {
     gstConfig = { ...DEFAULT_GST, services: { rate: 18, inclusive: true }, serviceModes: { 'svc-hc': 'INCLUDED_IN_PRICE' } }; // changed after the bill was issued
     prisma.session.findUnique.mockResolvedValue({
       id: 's1', branchId: 'b1', status: SessionStatus.COMPLETED, isFreeVisit: false,
-      invoiceNumber: 'CV/26-27/000007', gstin: '29AAOCC1889N1ZO',
+      invoiceNumber: 'KAR/26-27/00007', gstin: '29AAOCC1889N1ZO',
       gstServicesRate: 5, gstServicesInclusive: false, gstProductsRate: 18, gstProductsInclusive: false,
       gstInclusiveServices: [], // when it was issued, haircuts had GST added on top
       gstExemptServices: [],
@@ -208,8 +212,42 @@ describe('GST on a closed bill', () => {
     // the screen was showing ₹100 (no GST) while the server adds 5% to a hair wash
     await expect(service.closeSession(reqUser, 's1', dto({ services: ids('p-wash'), expectedTotal: 100 }))).rejects.toThrow(ConflictException);
     expect(tx.session.updateMany).not.toHaveBeenCalled();
-    expect(tx.invoiceCounter.upsert).not.toHaveBeenCalled();
+    expect(tx.branchInvoiceCounter.upsert).not.toHaveBeenCalled();
     await service.closeSession(reqUser, 's1', dto({ services: ids('p-wash'), expectedTotal: 105 }));
     expect(claimed().totalAmount).toBe(105);
+  });
+
+  it("each branch numbers its own invoices from 1: another branch's numbers never run on into it", async () => {
+    // two branches, two counters
+    const counters: Record<string, number> = {};
+    tx.branchInvoiceCounter.upsert = vi.fn(async ({ where }: any) => ({ last: (counters[where.branchId_fy.branchId] = (counters[where.branchId_fy.branchId] ?? 0) + 1) }));
+    const prefixes: Record<string, string> = { b1: 'KAR', b2: 'BTM' };
+    const make = (id: string) => {
+      prisma.branch.findUnique.mockResolvedValue({ id, name: id, code: id, isActive: true, invoicePrefix: prefixes[id] });
+      return new SessionsService(prisma, undefined, { get: async () => gstConfig, getForBranch: async () => gstConfig } as any);
+    };
+    const numbers: string[] = [];
+    for (const [branch, times] of [['b1', 3], ['b2', 2], ['b1', 1]] as const) {
+      for (let i = 0; i < times; i += 1) {
+        prisma.session.findUnique.mockResolvedValue({ id: 's1', branchId: branch, status: SessionStatus.ACTIVE, isLoyaltyCounted: false, customerId: null, customer: null });
+        await make(branch).closeSession({ branchId: branch, role: 'MANAGER' }, 's1', dto({ services: ids('p-wash') }));
+        numbers.push(tx.session.update.mock.calls.at(-1)[0].data.invoiceNumber);
+      }
+    }
+    expect(numbers.map((n) => n.replace(/\d\d-\d\d/, 'YY'))).toEqual(['KAR/YY/00001', 'KAR/YY/00002', 'KAR/YY/00003', 'BTM/YY/00001', 'BTM/YY/00002', 'KAR/YY/00004']);
+  });
+
+  it('a branch with no prefix yet gets its own, once, different from the others', async () => {
+    let stored: string | null = null;
+    prisma.branch.findUnique.mockImplementation(async () => ({ id: 'b1', name: 'CAVE Karkala', code: 'KARKALA', isActive: true, invoicePrefix: stored }));
+    prisma.branch.findMany.mockResolvedValue([{ invoicePrefix: 'KAR' }]); // another branch already has KAR
+    prisma.branch.updateMany.mockImplementation(async ({ data }: any) => {
+      stored = data.invoicePrefix;
+    });
+    open();
+    await service.closeSession(reqUser, 's1', dto({ services: ids('p-wash') }));
+    expect(stored).toBe('KA1');
+    expect(prisma.branch.updateMany.mock.calls[0][0].where).toEqual({ id: 'b1', invoicePrefix: null }); // never overwrites an existing prefix
+    expect(tx.session.update.mock.calls.at(-1)[0].data.invoiceNumber).toMatch(/^KA1\/\d\d-\d\d\/00001$/);
   });
 });

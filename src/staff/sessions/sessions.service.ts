@@ -15,7 +15,7 @@ import { AssignStylistDto } from './dto/assign-stylist.dto.js';
 import { freeHaircutIndex, isFreeVisitNext } from '../../common/loyalty.js';
 import { BillDiscount, billDiscount, wholeBillDiscount } from '../../common/discount.js';
 import { WhatsappService } from '../../whatsapp/whatsapp.service.js';
-import { BillGst, billGst, financialYear, GstConfig, invoiceNumber as makeInvoiceNumber, GstMode, modeOfService, serviceBuckets } from '../../common/gst.js';
+import { BillGst, billGst, financialYear, GstConfig, invoiceNumber as makeInvoiceNumber, deriveInvoicePrefix, GstMode, modeOfService, serviceBuckets } from '../../common/gst.js';
 import { GstSettings } from '../../common/gst-settings.service.js';
 
 /** The GST terms a bill is worked out under: today's settings for a new bill, the bill's own for an edit. */
@@ -41,6 +41,33 @@ export class SessionsService {
     @Optional() private readonly whatsapp?: WhatsappService,
     @Optional() private readonly gstSettings?: GstSettings,
   ) {}
+
+  /**
+   * The letters this branch's invoice numbers start with. Made from the branch name the first time it is needed and
+   * kept for good (never changed afterwards, so the series stays one series). Different for every branch.
+   */
+  private async invoicePrefixFor(branchId: string): Promise<string> {
+    const read = () => this.prisma.branch.findUnique({ where: { id: branchId }, select: { invoicePrefix: true, name: true, code: true } });
+    let branch = await read();
+    if (!branch) throw new BadRequestException('Branch is inactive or not found.');
+    for (let attempt = 0; !branch.invoicePrefix && attempt < 5; attempt += 1) {
+      const taken = (await this.prisma.branch.findMany({ where: { invoicePrefix: { not: null } }, select: { invoicePrefix: true } })).map(
+        (b) => b.invoicePrefix as string,
+      );
+      try {
+        // Only fills a branch that has none, so two bills closing at once cannot give it two prefixes.
+        await this.prisma.branch.updateMany({
+          where: { id: branchId, invoicePrefix: null },
+          data: { invoicePrefix: deriveInvoicePrefix(branch.name, branch.code, taken) },
+        });
+      } catch (e) {
+        if ((e as { code?: string }).code !== 'P2002') throw e; // another branch took that prefix a moment ago: try the next
+      }
+      branch = (await read()) ?? branch;
+    }
+    if (!branch.invoicePrefix) throw new BadRequestException('Could not set up this branch\'s invoice numbers. Please try again.');
+    return branch.invoicePrefix;
+  }
 
   /** GST terms for a new bill, or null when GST is switched off. */
   private async currentGst(branchId: string): Promise<GstTerms | null> {
@@ -839,6 +866,8 @@ export class SessionsService {
     let freeVisit = !!session.customer && isFreeVisitNext(session.customer.qualifyingCompletedSessionsCount);
 
     const terms = await this.currentGst(branchId);
+    // This branch's own invoice series starts with its own letters (made once, from the branch name).
+    const invoicePrefix = terms ? await this.invoicePrefixFor(branchId) : null;
 
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const {
@@ -929,14 +958,14 @@ export class SessionsService {
           // belongs to this transaction: if anything above fails and rolls back, the number is not used up.
           if (terms) {
             const fy = financialYear(closedAt);
-            const counter = await tx.invoiceCounter.upsert({
-              where: { fy },
-              create: { fy, last: 1 },
+            const counter = await tx.branchInvoiceCounter.upsert({
+              where: { branchId_fy: { branchId, fy } },
+              create: { branchId, fy, last: 1 },
               update: { last: { increment: 1 } },
             });
             await tx.session.update({
               where: { id: sessionId },
-              data: { invoiceNumber: makeInvoiceNumber(fy, counter.last) },
+              data: { invoiceNumber: makeInvoiceNumber(invoicePrefix as string, fy, counter.last) },
             });
           }
 

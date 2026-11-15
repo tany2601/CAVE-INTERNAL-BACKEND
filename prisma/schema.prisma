@@ -33,6 +33,9 @@ model Branch {
   imageUrl      String?
   /// Where this branch's customers leave a Google review; printed at the bottom of its WhatsApp bills.
   reviewUrl     String?
+  /// Short letters that start this branch's invoice numbers (BTM/26-27/00001). Made from the branch name the first time
+  /// the branch issues an invoice; every branch has its own series, so numbers never run on from another branch.
+  invoicePrefix String?         @unique
   // Revenue goal for the month, shown on admin branch cards.
   monthlyTarget Float           @default(0)
   managerId     String?
@@ -42,6 +45,7 @@ model Branch {
   discount      BranchDiscount?
   gst           BranchGst?
   serviceGst    BranchServiceGst[]
+  invoiceCounters BranchInvoiceCounter[]
   updatedAt     DateTime        @updatedAt
 
   users                User[]
@@ -537,11 +541,30 @@ model AppSetting {
   updatedAt DateTime @updatedAt
 }
 
-/// Running invoice number per financial year ("26-27"). One series for the whole GSTIN, no gaps: the number is
-/// taken inside the same transaction that closes the bill, so a bill that fails to save never uses one up.
-model InvoiceCounter {
-  fy   String @id
-  last Int    @default(0)
+/// Running invoice number of one branch for one financial year ("26-27"). Each branch has its own series with no
+/// gaps: the number is taken inside the same transaction that closes the bill, so a bill that fails to save never uses
+/// one up. Clearing a branch's data (Admin → Clear database) starts its series again from 1.
+model BranchInvoiceCounter {
+  branchId String
+  branch   Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  fy       String
+  last     Int    @default(0)
+
+  @@id([branchId, fy])
+}
+
+/// A record of every time data was cleared from Admin → Clear database: who, when, which branch, and how much went.
+model DatabaseResetLog {
+  id         String   @id @default(uuid())
+  at         DateTime @default(now())
+  adminId    String
+  /// BRANCH or ALL
+  scope      String
+  branchId   String?
+  branchName String?
+  deleted    Json
+
+  @@index([at])
 }
 
 /// A branch's own GST settings (Admin → GST). A branch without a row follows the business defaults (5% on services,
