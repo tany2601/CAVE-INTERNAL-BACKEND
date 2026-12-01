@@ -18,6 +18,8 @@ import { AdminTransactionsController } from './transactions/admin-transactions.c
 import { AdminTransactionsService } from './transactions/admin-transactions.service.js';
 import { AdminReportsController } from './reports/admin-reports.controller.js';
 import { AdminReportsService } from './reports/admin-reports.service.js';
+import { AdminAccountantController } from './reports/admin-accountant.controller.js';
+import { AccountantReportService } from './reports/accountant-report.service.js';
 import { AdminSalaryPaymentsController } from './salary-payments/admin-salary-payments.controller.js';
 import { AdminSalaryPaymentsService } from './salary-payments/admin-salary-payments.service.js';
 import { AdminChecklistController } from './checklist/admin-checklist.controller.js';
@@ -29,6 +31,7 @@ import { AdminDatabaseController } from './database/admin-database.controller.js
 import { AdminDatabaseService } from './database/admin-database.service.js';
 import { AdminUploadsController } from './uploads/admin-uploads.controller.js';
 import { AdminUploadsService } from './uploads/admin-uploads.service.js';
+import { StaffReceiptsController } from './uploads/staff-receipts.controller.js';
 import { AdminProductsController } from './products/admin-products.controller.js';
 import { AdminProductsService } from './products/admin-products.service.js';
 import { SupabaseModule } from '../supabase/supabase.module.js';
@@ -46,9 +49,11 @@ import { RolesGuard } from '../common/guards/roles.guard.js';
     AdminMenuPricingController,
     AdminTransactionsController,
     AdminReportsController,
+    AdminAccountantController,
     AdminSalaryPaymentsController,
     AdminChecklistController,
     AdminUploadsController,
+    StaffReceiptsController,
     AdminProductsController,
     AdminDiscountsController,
     AdminGstController,
@@ -63,6 +68,7 @@ import { RolesGuard } from '../common/guards/roles.guard.js';
     AdminMenuPricingService,
     AdminTransactionsService,
     AdminReportsService,
+    AccountantReportService,
     AdminSalaryPaymentsService,
     AdminChecklistService,
     AdminUploadsService,

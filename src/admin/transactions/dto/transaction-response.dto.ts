@@ -42,6 +42,9 @@ export class BranchTransactionDataDto {
   @ApiProperty({ enum: PaymentMode, example: 'CASH' })
   paymentMode!: PaymentMode;
 
+  @ApiPropertyOptional({ nullable: true, description: 'Picture of the bill, when one was added' })
+  receiptUrl!: string | null;
+
   @ApiPropertyOptional({ example: 'u1a2c3d4-e5f6-7890-abcd-ef1234567890', nullable: true })
   employeeId!: string | null;
 

@@ -57,24 +57,14 @@ describe('BranchOpsService', () => {
       expect(prisma.customer.findUnique).toHaveBeenCalledWith({
         where: { phone: '9876543210' },
       });
-      expect(res).toMatchObject({ found: false, visitCount: 0, rewardReady: false });
+      expect(res).toMatchObject({ found: false, visitCount: 0 });
     });
 
-    it('shows progress within the 6-visit cycle', async () => {
-      prisma.customer.findUnique.mockResolvedValue({
-        name: 'Rohan',
-        qualifyingCompletedSessionsCount: 8,
-      });
-      const res = await service.lookupCustomer('9876543210');
-      expect(res).toMatchObject({ found: true, visitCount: 2, rewardReady: false });
-    });
-
-    it('flags the free haircut once five visits are done (the 6th is free)', async () => {
-      prisma.customer.findUnique.mockResolvedValue({ name: 'Rohan', qualifyingCompletedSessionsCount: 5 });
-      const res = await service.lookupCustomer('9876543210');
-      expect(res).toMatchObject({ visitCount: 5, loyaltyTarget: 6, rewardReady: true });
+    it('reports the customer\'s total visits (there is no free haircut or card cycle)', async () => {
+      prisma.customer.findUnique.mockResolvedValue({ name: 'Rohan', qualifyingCompletedSessionsCount: 8 });
+      expect(await service.lookupCustomer('9876543210')).toEqual({ found: true, name: 'Rohan', visitCount: 8 });
       prisma.customer.findUnique.mockResolvedValue({ name: 'Rohan', qualifyingCompletedSessionsCount: 6 });
-      expect(await service.lookupCustomer('9876543210')).toMatchObject({ visitCount: 0, rewardReady: false });
+      expect(await service.lookupCustomer('9876543210')).toMatchObject({ visitCount: 6 });
     });
   });
 

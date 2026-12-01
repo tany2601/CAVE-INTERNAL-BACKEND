@@ -152,7 +152,6 @@ export class WhatsappService {
       totalAmount: Number(session.totalAmount ?? 0),
       services: session.services.map((s) => ({ name: s.serviceName, price: Number(s.price) })),
       products: session.products.map((p) => ({ name: p.productName, price: Number(p.price) })),
-      loyalty: session.customer ? { visits: session.customer.qualifyingCompletedSessionsCount } : undefined,
     };
   }
 

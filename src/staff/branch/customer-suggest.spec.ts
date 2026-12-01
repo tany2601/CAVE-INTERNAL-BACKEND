@@ -68,11 +68,11 @@ describe('suggesting customers by name while the number is typed', () => {
     expect((await service.suggestCustomers('Ravi', '')).data).toEqual([]);
   });
 
-  it('looks a picked customer up by id for the loyalty line (and a number the old way)', async () => {
+  it('looks a picked customer up by id for the visit count (and a number the old way)', async () => {
     prisma.customer.findUnique.mockResolvedValue({ id: 'c1', name: 'Ravi', phone: '9845012345', qualifyingCompletedSessionsCount: 5 });
     const byId = await service.lookupCustomer({ customerId: 'c1' });
     expect(prisma.customer.findUnique).toHaveBeenCalledWith({ where: { id: 'c1' } });
-    expect(byId).toMatchObject({ found: true, name: 'Ravi', rewardReady: true });
+    expect(byId).toMatchObject({ found: true, name: 'Ravi', visitCount: 5 });
     await service.lookupCustomer({ phone: '+91 98450 12345' });
     expect(prisma.customer.findUnique).toHaveBeenLastCalledWith({ where: { phone: '9845012345' } });
   });

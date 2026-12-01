@@ -10,6 +10,7 @@ import {
 } from 'class-validator';
 import { Type, Transform } from 'class-transformer';
 import { TransactionType, PaymentMode } from '@prisma/client';
+import { ReceiptUrl } from '../../../common/receipt.js';
 
 export class CreateTransactionDto {
   @ApiProperty({
@@ -65,4 +66,8 @@ export class CreateTransactionDto {
   @IsOptional()
   @IsUUID('4', { message: 'employeeId must be a valid UUID v4.' })
   employeeId?: string;
+
+  @ApiPropertyOptional({ description: 'Picture of the bill (an address returned by the receipt upload)' })
+  @ReceiptUrl()
+  receiptUrl?: string;
 }

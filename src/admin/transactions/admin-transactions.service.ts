@@ -33,6 +33,7 @@ export class AdminTransactionsService {
       description: tx.description,
       amount: Number(tx.amount),
       paymentMode: tx.paymentMode,
+      receiptUrl: tx.receiptUrl ?? null,
       employeeId: tx.employeeId ?? null,
       employee: tx.employee
         ? {
@@ -121,6 +122,7 @@ export class AdminTransactionsService {
         paymentMode: dto.paymentMode,
         employeeId:
           dto.type === TransactionType.EMPLOYEE_ADVANCE ? dto.employeeId : null,
+        receiptUrl: dto.receiptUrl ?? null,
         createdById,
       },
       include: {
@@ -323,6 +325,7 @@ export class AdminTransactionsService {
     if (dto.description !== undefined) updateData.description = dto.description;
     if (dto.amount !== undefined) updateData.amount = dto.amount;
     if (dto.paymentMode !== undefined) updateData.paymentMode = dto.paymentMode;
+    if (dto.receiptUrl !== undefined) updateData.receiptUrl = dto.receiptUrl;
 
     const updatedTx = await this.prisma.branchTransaction.update({
       where: { id },

@@ -4,15 +4,15 @@ import { ReportModel } from './report-model.js';
 import { periodLabel } from './report-period.js';
 
 // exceljs is a CommonJS package; load it the way Node ESM allows.
-const ExcelJS = createRequire(import.meta.url)('exceljs') as typeof import('exceljs');
+export const ExcelJS = createRequire(import.meta.url)('exceljs') as typeof import('exceljs');
 
-const INR = '"₹"#,##0.00';
-const DATE = 'dd mmm yyyy';
-const DATETIME = 'dd mmm yyyy, hh:mm AM/PM';
-const INK = 'FF0B0B10';
-const GREY = 'FFF2F3F7';
+export const INR = '"₹"#,##0.00';
+export const DATE = 'dd mmm yyyy';
+export const DATETIME = 'dd mmm yyyy, hh:mm AM/PM';
+export const INK = 'FF0B0B10';
+export const GREY = 'FFF2F3F7';
 
-interface Col {
+export interface Col {
   header: string;
   key: string;
   width: number;
@@ -21,7 +21,7 @@ interface Col {
 }
 
 /** A table sheet: styled header row, frozen, filterable, optional bold totals row. */
-function table<T extends Record<string, unknown>>(
+export function table<T extends Record<string, unknown>>(
   wb: Workbook,
   name: string,
   cols: Col[],
@@ -141,7 +141,6 @@ export async function renderReportXlsx(m: ReportModel): Promise<Buffer> {
     ['Customers with a number: new', s.newCustomers, count],
     ['Customers with a number: returning', s.returningCustomers, count],
     ['Bills with no customer number', s.untrackedBills, count],
-    ['Free haircuts given (6th visit)', s.freeHaircuts, count],
   ]);
   block('Highlights', [
     ['Most taken service', s.mostTakenService],
@@ -288,7 +287,6 @@ export async function renderReportXlsx(m: ReportModel): Promise<Buffer> {
       { header: 'Tips', key: 'tips', width: 11, fmt: INR, align: 'right' },
       { header: 'Favourite service', key: 'favourite', width: 34 },
       { header: 'Visits so far (all time)', key: 'lifetimeVisits', width: 22, fmt: count, align: 'right' },
-      { header: 'Paid visits to a free haircut', key: 'untilFree', width: 28, fmt: count, align: 'right' },
       { header: 'Last visit', key: 'lastVisit', width: 20, fmt: DATETIME, align: 'left' },
     ],
     m.customers.map((c) => ({ ...c, kind: c.isNew ? 'New' : 'Returning' })),
@@ -318,10 +316,9 @@ export async function renderReportXlsx(m: ReportModel): Promise<Buffer> {
       { header: 'Total paid', key: 'total', width: 14, fmt: INR, align: 'right' },
       { header: 'GSTIN', key: 'gstin', width: 18 },
       { header: 'Paid by', key: 'mode', width: 9 },
-      { header: 'Free visit', key: 'free', width: 10 },
       { header: 'Edited', key: 'edited', width: 8 },
     ],
-    m.bills.map((x) => ({ ...x, free: x.freeVisit ? 'Yes' : '', edited: x.edited ? 'Yes' : '' })),
+    m.bills.map((x) => ({ ...x, edited: x.edited ? 'Yes' : '' })),
     {
       totals: {
         subtotal: sum(m.bills, (r) => r.subtotal),

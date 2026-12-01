@@ -71,6 +71,17 @@ describe('GST on a closed bill', () => {
     });
   });
 
+  it('a customer pays a little extra for the barber: the bill, its GST and the commission base stay on the bill, the extra is the tip', async () => {
+    open();
+    // A ₹300 haircut (GST inside) and the customer pays ₹350 on UPI: ₹50 is for the barber.
+    await service.closeSession(reqUser, 's1', dto({ services: ids('p-hc'), tipAmount: 50, paymentMode: 'GPAY' }));
+    const saved = claimed();
+    expect(saved).toMatchObject({ subtotal: 300, tipAmount: 50, gstServicesTaxable: 285.72, gstServicesCgst: 7.14, gstServicesSgst: 7.14, totalAmount: 350, paymentMode: 'GPAY' });
+    // what the salon earned from the customer, the base for staff revenue and commission: the total without the tip and the GST
+    const { netSales } = await import('../../admin/reports/finance.js');
+    expect(netSales({ ...saved, services: [], products: [] } as any)).toBe(285.72);
+  });
+
   it('a hair wash (GST added on top): ₹100 + 2.50 + 2.50 = ₹105', async () => {
     open();
     await service.closeSession(reqUser, 's1', dto({ services: ids('p-wash') }));

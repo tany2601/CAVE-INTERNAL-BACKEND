@@ -398,7 +398,7 @@ describe('SessionsService (Salon Customer Workflow)', () => {
   });
 
   describe('closeSession, Idempotency & Loyalty Tracking', () => {
-    it('8. Closes session, calculates duration, and increments customer loyalty count to 6th milestone (earning reward)', async () => {
+    it('8. Closes session, calculates duration, and counts the customer visit', async () => {
       prisma.branch.findUnique.mockResolvedValue(mockBranch);
       const activeSession = {
         id: 'session-1',
@@ -446,12 +446,10 @@ describe('SessionsService (Salon Customer Workflow)', () => {
       expect(result.message).toBe('Session closed and billed successfully');
       expect(result.session?.status).toBe('COMPLETED');
       expect(result.session?.customer?.qualifyingCompletedSessionsCount).toBe(6);
-      expect(result.session?.customer?.rewardEarned).toBe(true);
-      // The visit is counted atomically (+1 in the database), then the reward flag is set on the 6th.
+      // The visit is counted atomically (+1 in the database).
       expect(prisma.customer.update).toHaveBeenCalledWith(
         expect.objectContaining({ data: { qualifyingCompletedSessionsCount: { increment: 1 } } }),
       );
-      expect(prisma.customer.update).toHaveBeenCalledWith(expect.objectContaining({ data: { rewardEarned: true } }));
     });
 
     it('8b. Closing the same bill twice at once: the second request gets the finished bill and counts nothing', async () => {
@@ -468,22 +466,6 @@ describe('SessionsService (Salon Customer Workflow)', () => {
       expect(res.message).toBe('Session is already closed and billed');
       expect(prisma.customer.update).not.toHaveBeenCalled();
       expect(prisma.sessionService.createMany).not.toHaveBeenCalled();
-    });
-
-    it('8c. Bills again when the customer\'s visit number changed while billing (another branch closed theirs first)', async () => {
-      prisma.branch.findUnique.mockResolvedValue(mockBranch);
-      // Looked like visit 6 (count 5, free) but another branch counted a visit first: this is really visit 7 (paid)
-      const active = { id: 'session-1', branchId: mockBranch.id, customerId: mockCustomer.id, customer: mockCustomer, status: SessionStatus.ACTIVE, isLoyaltyCounted: false, services: [], products: [] };
-      prisma.session.findUnique.mockResolvedValue(active);
-      prisma.branchServicePricing.findMany.mockResolvedValue([{ ...mockMenuPricing, service: { name: 'Haircut' } }]);
-      prisma.customer.update
-        .mockResolvedValueOnce({ ...mockCustomer, qualifyingCompletedSessionsCount: 7 }) // 1st attempt: prior = 6, not free
-        .mockResolvedValue({ ...mockCustomer, qualifyingCompletedSessionsCount: 7 });
-
-      await service.closeSession(mockReqUser, 'session-1', { services: [{ servicePricingId: 'sp-1' }], paymentMode: PaymentMode.CASH });
-
-      const claims = prisma.session.updateMany.mock.calls.map((c: any) => c[0].data);
-      expect(claims.at(-1)).toMatchObject({ isFreeVisit: false, subtotal: mockMenuPricing.price });
     });
 
     it('9. Idempotency: Retrying closeSession on COMPLETED session returns billed session without re-incrementing loyalty count', async () => {

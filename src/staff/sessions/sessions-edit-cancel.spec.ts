@@ -58,11 +58,7 @@ describe('SessionsService · manager edit and cancel', () => {
         status: SessionStatus.CANCELLED,
         isLoyaltyCounted: false,
       });
-      // 6 -> 5 visits: the 6th-visit reward flag no longer applies
-      expect(tx.customer.update.mock.calls[0][0].data).toEqual({
-        qualifyingCompletedSessionsCount: 5,
-        rewardEarned: false,
-      });
+      expect(tx.customer.update.mock.calls[0][0].data).toEqual({ qualifyingCompletedSessionsCount: 5 });
     });
 
     it('leaves loyalty alone for sessions that never counted', async () => {
@@ -84,6 +80,20 @@ describe('SessionsService · manager edit and cancel', () => {
       await expect(
         service.editSession(reqUser, 's1', { paymentMode: 'CASH' } as any),
       ).rejects.toThrow(/Only billed sessions/);
+    });
+
+    it('lets a stylist edit a bill from today, but not an older one', async () => {
+      const stylist = { branchId: 'b1', role: 'STYLIST' };
+      const body = { customServices: [{ name: 'Special cut', price: 500 }], paymentMode: 'CASH' } as any;
+      prisma.session.findUnique.mockResolvedValue({ id: 's1', branchId: 'b1', status: SessionStatus.COMPLETED, closedAt: new Date() });
+      await service.editSession(stylist, 's1', body);
+      expect(tx.session.update.mock.calls[0][0].data).toMatchObject({ totalAmount: 500, isEdited: true });
+
+      const lastWeek = new Date(Date.now() - 3 * 86_400_000);
+      prisma.session.findUnique.mockResolvedValue({ id: 's2', branchId: 'b1', status: SessionStatus.COMPLETED, closedAt: lastWeek });
+      await expect(service.editSession(stylist, 's2', body)).rejects.toThrow(/only edit bills from today/);
+      // a manager can still change it
+      await service.editSession(reqUser, 's2', body);
     });
 
     it('requires at least one billable line', async () => {

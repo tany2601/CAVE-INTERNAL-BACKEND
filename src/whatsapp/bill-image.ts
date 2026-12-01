@@ -60,8 +60,6 @@ export interface BillImageData {
   totalAmount: number;
   services: { name: string; price: number }[];
   products: { name: string; price: number }[];
-  /** Total visits after this bill, for the loyalty line. Left out for customers we don't know. */
-  loyalty?: { visits: number; target?: number };
 }
 
 const W = 1080;
@@ -111,32 +109,7 @@ export const ordinal = (n: number): string => {
   return `${n}${suffix}`;
 };
 
-export const LOYALTY_TARGET = 6;
-
-/**
- * The line that makes a customer want to come back. Visits 1 to 5 are paid and the 6th haircut is free,
- * so this says how far along the card they are. `visits` is their total after this bill.
- */
-export function loyaltyCopy(visits: number, target = LOYALTY_TARGET): { title: string; sub: string; filled: number } {
-  const into = visits % target; // paid visits done in this round
-  if (visits > 0 && into === 0) {
-    return { title: 'That visit was on us!', sub: `Visit #${visits} earned a free haircut. A fresh card starts now.`, filled: target };
-  }
-  const paidLeft = target - 1 - into; // paid visits still to go before the free one
-  if (paidLeft === 0) {
-    return { title: 'Your next haircut is FREE!', sub: `Visit #${visits} done. Your ${ordinal(target)} visit is on us. Book it soon.`, filled: into };
-  }
-  if (visits === 1) {
-    return { title: 'Welcome to the CAVE family!', sub: `Visit #1 done. ${paidLeft} more, then your haircut is on us.`, filled: into };
-  }
-  return {
-    title: `${paidLeft} more visit${paidLeft === 1 ? '' : 's'}, then a free haircut!`,
-    sub: `That was your ${ordinal(visits)} visit. Keep it going.`,
-    filled: into,
-  };
-}
-
-/** The bill as a branded picture: gradient background, glass panels, every line, the total and a loyalty nudge. */
+/** The bill as a branded picture: gradient background, glass panels, every line and the total. */
 export function renderBillSvg(b: BillImageData): { svg: string; height: number } {
   const parts: string[] = [];
   let y = 0;
@@ -253,45 +226,6 @@ export function renderBillSvg(b: BillImageData): { svg: string; height: number }
   text(PAD + 44, y + 82, 'TOTAL PAID', { size: 32, fill: '#3A3A44', spacing: 5, weight: 600 });
   text(W - PAD - 44, y + 92, inr(b.totalAmount), { size: 84, family: 'Barlow Condensed', weight: 800, fill: '#0B0B10', anchor: 'end' });
   y += 132;
-
-  // Loyalty (glass panel): only for customers we know, so product-only walk-ins don't get it
-  if (b.loyalty && b.loyalty.visits > 0) {
-    const copy = loyaltyCopy(b.loyalty.visits, b.loyalty.target ?? LOYALTY_TARGET);
-    const target = b.loyalty.target ?? LOYALTY_TARGET;
-    y += 28;
-    const top = y;
-    const from = parts.length;
-    y += 28;
-    text(IN, (y += 30), `YOUR ${ordinal(b.loyalty.visits).toUpperCase()} VISIT`, { size: 24, fill: '#E7C873', spacing: 6, weight: 600 });
-    const lines = wrapText(copy.title, 52, innerW - 72, 0.42);
-    lines.forEach((l, i) => text(IN, y + 66 + i * 58, l, { size: 52, family: 'Barlow Condensed', weight: 800 }));
-    y += 66 + (lines.length - 1) * 58;
-    const sub = wrapText(copy.sub, 30, innerW - 72, 0.5);
-    sub.forEach((l, i) => text(IN, y + 48 + i * 40, l, { size: 30, fill: '#B4B4C0' }));
-    y += 48 + (sub.length - 1) * 40;
-    // progress dots: filled ones in gold, the last one is the free haircut
-    y += 52;
-    const gap = (innerW - 72 - target * 56) / (target - 1);
-    for (let i = 0; i < target; i += 1) {
-      const cx = IN + 28 + i * (56 + gap);
-      const done = i < copy.filled;
-      parts.push(
-        `<circle cx="${cx}" cy="${y + 28}" r="26" fill="${done ? '#E7C873' : '#FFFFFF'}" fill-opacity="${done ? 1 : 0.07}" stroke="${done ? '#F6E2A5' : '#FFFFFF'}" stroke-opacity="${done ? 1 : 0.25}" stroke-width="2"/>`,
-      );
-      if (i === target - 1) {
-        const pts = Array.from({ length: 10 }, (_, k) => {
-          const r = k % 2 === 0 ? 15 : 6.5;
-          const a = (Math.PI / 5) * k - Math.PI / 2;
-          return `${(cx + r * Math.cos(a)).toFixed(1)},${(y + 28 + r * Math.sin(a)).toFixed(1)}`;
-        }).join(' ');
-        parts.push(`<polygon points="${pts}" fill="${done ? '#1A1405' : '#E7C873'}"/>`);
-      } else {
-        text(cx, y + 40, String(i + 1), { size: 30, weight: 600, anchor: 'middle', fill: done ? '#1A1405' : '#8A8A96' });
-      }
-    }
-    y += 56 + 34;
-    glass(from, top, y - top);
-  }
 
   // Footer
   y += 60;

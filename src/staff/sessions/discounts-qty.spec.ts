@@ -48,12 +48,12 @@ describe('quantities and separate discounts on a bill', () => {
     expect(saved()).toMatchObject({ subtotal: 550, totalAmount: 550 });
   });
 
-  it('on a free visit only one of several haircuts is free', async () => {
+  it('the 6th visit is charged in full, every haircut', async () => {
     open({ customerId: 'c1', customer: { id: 'c1', qualifyingCompletedSessionsCount: 5 } });
     tx.customer.update.mockResolvedValue({ qualifyingCompletedSessionsCount: 6 });
     await service.closeSession(reqUser, 's1', dto({ services: ids('p-hc', 'p-hc', 'p-hc') }));
-    expect(lines().map((l) => l.price)).toEqual([0, 150, 150]);
-    expect(saved().subtotal).toBe(300);
+    expect(lines().map((l) => l.price)).toEqual([150, 150, 150]);
+    expect(saved().subtotal).toBe(450);
   });
 
   it('applies a services discount and a products discount separately and keeps both on the bill', async () => {

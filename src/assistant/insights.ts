@@ -149,7 +149,6 @@ export function buildInsights(i: InsightInput, rng: Rng = Math.random): Insight[
   if (i.winBack > 0) {
     push('warn', 64, `${plural(i.winBack, 'regular customer')} (3+ visits) haven't been back in over 45 days. A WhatsApp offer could win them back.`, `${plural(i.winBack, 'regular customer')} haven't been back in over 45 days. A little nudge on WhatsApp could bring them home.`);
   }
-  if (s.freeHaircuts > 0) push('info', 42, `${plural(s.freeHaircuts, 'free haircut')} given as loyalty rewards. Generous!`, `${plural(s.freeHaircuts, 'free haircut')} given as loyalty rewards.`);
   if (s.tips > 0 && s.revenue > 0) push('info', 30, `Tips are ${Math.round((s.tips / s.revenue) * 100)}% of revenue (${showMoney(s.tips)}).`, `Tips came to ${sayMoney(s.tips)}.`);
 
   return out.sort((a, b) => b.weight - a.weight);

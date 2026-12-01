@@ -198,6 +198,8 @@ model BranchTransaction {
   description String
   amount      Decimal         @db.Decimal(10, 2)
   paymentMode PaymentMode
+  /// Optional picture of the bill, uploaded by the manager or admin.
+  receiptUrl  String?
   employeeId  String?
   employee    User?           @relation("EmployeeTransactions", fields: [employeeId], references: [id], onDelete: Restrict)
   createdById String

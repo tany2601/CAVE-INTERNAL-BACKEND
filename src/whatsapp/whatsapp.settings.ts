@@ -37,15 +37,36 @@ export function cleanTimes(v?: Partial<ReportTimes> | null): ReportTimes {
 
 export const toMinutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 
+/** How each scheduled report goes out: a text message (cave_report), or the same message with the Excel file (cave_report_file). */
+export type ReportFormat = 'text' | 'excel';
+
+export interface ReportFormats {
+  daily: ReportFormat;
+  weekly: ReportFormat;
+  monthly: ReportFormat;
+}
+
+export const DEFAULT_FORMATS: ReportFormats = { daily: 'excel', weekly: 'excel', monthly: 'excel' };
+
+/**
+ * The saved formats. Settings saved before each report had its own choice had one yes/no for the Excel file
+ * (`legacyExcel`), which becomes the starting point for all three.
+ */
+export function cleanFormats(v?: Partial<Record<keyof ReportFormats, unknown>> | null, legacyExcel?: boolean): ReportFormats {
+  const start: ReportFormat = legacyExcel === false ? 'text' : 'excel';
+  const one = (x: unknown): ReportFormat => (x === 'text' || x === 'excel' ? x : start);
+  return { daily: one(v?.daily), weekly: one(v?.weekly), monthly: one(v?.monthly) };
+}
+
 export interface ReportSettings {
   /** WhatsApp numbers (country code + number) that receive the reports. */
   phones: string[];
   daily: boolean;
   weekly: boolean;
   monthly: boolean;
-  /** Send the full Excel report with the message (needs the cave_report_file template). */
-  excel: boolean;
   times: ReportTimes;
+  /** For each report: text only, or text with the Excel file. */
+  formats: ReportFormats;
 }
 
 const KEY = 'whatsapp.reports';
@@ -124,15 +145,15 @@ export class WhatsappSettings {
         daily: v.daily !== false,
         weekly: v.weekly !== false,
         monthly: v.monthly !== false,
-        excel: v.excel !== false,
         times: cleanTimes(v.times),
+        formats: cleanFormats(v.formats, (v as { excel?: boolean }).excel),
       };
     }
     const fromEnv = (this.config.get<string>('ADMIN_WHATSAPP') ?? '')
       .split(',')
       .map((p) => toWhatsappNumber(p))
       .filter((p): p is string => !!p);
-    return { phones: fromEnv, daily: true, weekly: true, monthly: true, excel: true, times: DEFAULT_TIMES };
+    return { phones: fromEnv, daily: true, weekly: true, monthly: true, times: DEFAULT_TIMES, formats: DEFAULT_FORMATS };
   }
 
   async save(settings: ReportSettings): Promise<ReportSettings> {

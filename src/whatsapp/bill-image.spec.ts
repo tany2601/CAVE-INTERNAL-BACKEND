@@ -75,25 +75,15 @@ describe('bill picture', () => {
   });
 });
 
-describe('loyalty line', () => {
-  it('counts down to the free haircut and celebrates the 6th visit', async () => {
-    const { loyaltyCopy, ordinal } = await import('./bill-image.js');
+describe('no loyalty offer on the bill', () => {
+  it('has no free-haircut or visit-card section, for a known customer or not', async () => {
+    const { renderBillSvg, ordinal } = await import('./bill-image.js');
     expect(ordinal(1)).toBe('1st');
     expect(ordinal(12)).toBe('12th');
     expect(ordinal(23)).toBe('23rd');
-    expect(loyaltyCopy(1).title).toMatch(/Welcome/);
-    expect(loyaltyCopy(3)).toMatchObject({ title: '2 more visits, then a free haircut!', filled: 3 });
-    expect(loyaltyCopy(4).title).toBe('1 more visit, then a free haircut!');
-    expect(loyaltyCopy(5)).toMatchObject({ title: 'Your next haircut is FREE!', filled: 5 });
-    expect(loyaltyCopy(6)).toMatchObject({ title: 'That visit was on us!', filled: 6 });
-    expect(loyaltyCopy(8).filled).toBe(2);
-  });
-
-  it('shows the visit only when a customer is known', async () => {
-    const { renderBillSvg } = await import('./bill-image.js');
-    const base = { id: 'abcdef123456', customerName: 'Product sale', branchName: 'B', paymentMode: 'CASH', closedAt: new Date(), discountAmount: 0, tipAmount: 0, totalAmount: 100, services: [], products: [{ name: 'Wax', price: 100 }] } as any;
-    expect(renderBillSvg(base).svg).not.toContain('VISIT');
-    expect(renderBillSvg({ ...base, loyalty: { visits: 4 } }).svg).toContain('YOUR 4TH VISIT');
+    const base = { id: 'abcdef123456', customerName: 'Rohan', branchName: 'B', paymentMode: 'CASH', closedAt: new Date(), discountAmount: 0, tipAmount: 0, totalAmount: 100, services: [], products: [{ name: 'Wax', price: 100 }] } as any;
+    const svg = renderBillSvg(base).svg;
+    expect(svg).not.toMatch(/VISIT|free haircut|FREE/i);
   });
 });
 

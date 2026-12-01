@@ -289,10 +289,10 @@ export class SessionsController {
   @Patch(':id')
   @HttpCode(HttpStatus.OK)
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('MANAGER')
+  @Roles('MANAGER', 'STYLIST')
   @ApiBearerAuth()
   @ApiOperation({
-    summary: 'Edit a billed session (manager only)',
+    summary: 'Edit a billed session (manager, or a stylist for a bill of today)',
     description:
       'Replaces the services, products, discount, tip and payment mode of a completed session and flags it as edited.',
   })

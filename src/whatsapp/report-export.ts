@@ -59,7 +59,6 @@ export class ReportExport {
           createdAt: true,
           closedAt: true,
           isEdited: true,
-          isFreeVisit: true,
           invoiceNumber: true,
           gstin: true,
           gstServicesTaxable: true,

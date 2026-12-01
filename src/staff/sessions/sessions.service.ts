@@ -11,8 +11,9 @@ import { PrismaService } from '../../prisma/prisma.service.js';
 import { SessionStatus, DiscountType, PaymentMode } from '@prisma/client';
 import { CreateSessionDto } from './dto/create-session.dto.js';
 import { CloseSessionDto } from './dto/close-session.dto.js';
+import { dayKey } from '../../common/time.util.js';
 import { AssignStylistDto } from './dto/assign-stylist.dto.js';
-import { freeHaircutIndex, isFreeVisitNext } from '../../common/loyalty.js';
+import { freeHaircutIndex } from '../../common/loyalty.js';
 import { BillDiscount, billDiscount, wholeBillDiscount } from '../../common/discount.js';
 import { WhatsappService } from '../../whatsapp/whatsapp.service.js';
 import { BillGst, billGst, financialYear, GstConfig, invoiceNumber as makeInvoiceNumber, deriveInvoicePrefix, GstMode, modeOfService, serviceBuckets } from '../../common/gst.js';
@@ -23,12 +24,6 @@ type GstTerms = Pick<GstConfig, 'gstin' | 'services' | 'products' | 'serviceMode
 
 /** Another request closed this bill first. */
 class AlreadyClosed extends Error {}
-/** The customer's visit number turned out different from the first guess, so the bill must be made again. */
-class FreeVisitChanged extends Error {
-  constructor(readonly free: boolean) {
-    super('free visit changed');
-  }
-}
 
 /** The service ids that have a given mode, for the lists kept on a bill. */
 const idsWithMode = (terms: GstTerms | null, mode: GstMode): string[] =>
@@ -266,11 +261,8 @@ export class SessionsService {
       closedAt: session.closedAt ?? null,
       durationMin,
       isLoyaltyCounted: session.isLoyaltyCounted ?? false,
-      // Billed: was it the free-haircut visit. Still open: would it be, going by the customer's visits so far.
-      isFreeVisit:
-        session.status === SessionStatus.ACTIVE
-          ? !!session.customer && isFreeVisitNext(session.customer.qualifyingCompletedSessionsCount)
-          : (session.isFreeVisit ?? false),
+      // Only bills from the time the 6th visit was free can be true; there is no free haircut any more.
+      isFreeVisit: session.isFreeVisit ?? false,
       isEdited: session.isEdited ?? false,
       editedAt: session.editedAt ?? null,
       createdAt: session.createdAt,
@@ -704,8 +696,8 @@ export class SessionsService {
       }
     }
 
-    // The customer's free visit: their cheapest haircut is on the house. Applied here, so billing and
-    // every later manager edit give the same answer.
+    // An old bill from the time the 6th visit was free keeps that haircut at ₹0 when it is edited. Never true for a
+    // new bill.
     if (freeVisit) {
       const free = freeHaircutIndex(menuServiceItems.map((i) => ({ name: i.serviceName, price: i.price })));
       if (free >= 0) menuServiceItems[free] = { ...menuServiceItems[free], price: 0 };
@@ -860,10 +852,8 @@ export class SessionsService {
     // A bill is made, then saved in one transaction that first claims the session. If two requests close the
     // same bill at once (a double tap, a retry on a bad connection) only one wins; the other gets the finished
     // bill back. The customer's visit count is bumped atomically inside that transaction, so bills closed at
-    // different branches at the same moment can't overwrite each other's count. The free-haircut visit is
-    // decided from the count at that moment; if it turns out different from the first guess, bill again.
+    // different branches at the same moment can't overwrite each other's count.
     const billingContact = this.normalizePhone(dto.whatsappTo);
-    let freeVisit = !!session.customer && isFreeVisitNext(session.customer.qualifyingCompletedSessionsCount);
 
     const terms = await this.currentGst(branchId);
     // This branch's own invoice series starts with its own letters (made once, from the branch name).
@@ -882,7 +872,7 @@ export class SessionsService {
         tipAmount,
         totalAmount,
         gst,
-      } = await this.computeBilling(branchId, dto, freeVisit, terms);
+      } = await this.computeBilling(branchId, dto, false, terms);
       this.checkExpectedTotal(dto.expectedTotal, totalAmount);
 
       const closedAt = new Date();
@@ -907,7 +897,6 @@ export class SessionsService {
               startedAt,
               closedAt,
               isLoyaltyCounted: true,
-              isFreeVisit: freeVisit,
               // A number typed in at billing (walk-ins, product-only sales) is kept on the bill so the
               // WhatsApp message has somewhere to go; a number saved at check-in always wins.
               ...(billingContact && !session.customerMobile ? { customerMobile: billingContact } : {}),
@@ -915,18 +904,12 @@ export class SessionsService {
           });
           if (claimed.count !== 1) throw new AlreadyClosed();
 
-          // 2. Loyalty: count this visit atomically and see which visit it was.
+          // 2. Count this visit atomically.
           if (session.customerId && !session.isLoyaltyCounted) {
-            const counted = await tx.customer.update({
+            await tx.customer.update({
               where: { id: session.customerId },
               data: { qualifyingCompletedSessionsCount: { increment: 1 } },
             });
-            const prior = counted.qualifyingCompletedSessionsCount - 1;
-            const actuallyFree = isFreeVisitNext(prior);
-            if (actuallyFree !== freeVisit) throw new FreeVisitChanged(actuallyFree); // rolls everything back
-            if (counted.qualifyingCompletedSessionsCount % 6 === 0) {
-              await tx.customer.update({ where: { id: session.customerId }, data: { rewardEarned: true } });
-            }
           }
 
           // 3. Line items (replacing any services pre-selected at check-in)
@@ -989,10 +972,6 @@ export class SessionsService {
           session: this.formatSessionOutput(closedSession),
         };
       } catch (e) {
-        if (e instanceof FreeVisitChanged) {
-          freeVisit = e.free;
-          continue;
-        }
         if (e instanceof AlreadyClosed) {
           const done = await this.prisma.session.findUnique({
             where: { id: sessionId },
@@ -1030,6 +1009,10 @@ export class SessionsService {
     }
     if (session.status !== SessionStatus.COMPLETED) {
       throw new BadRequestException('Only billed sessions can be edited.');
+    }
+    // A stylist can correct a bill from today; older bills (already in a closed day's books) are for a manager.
+    if (reqUser.role === 'STYLIST' && dayKey(session.closedAt ?? session.createdAt) !== dayKey()) {
+      throw new BadRequestException('A stylist can only edit bills from today. Please ask the manager to change an older bill.');
     }
 
     const billing = await this.computeBilling(branchId, dto, session.isFreeVisit, this.billTerms(session));
@@ -1160,10 +1143,7 @@ export class SessionsService {
           const count = Math.max(0, customer.qualifyingCompletedSessionsCount - 1);
           await tx.customer.update({
             where: { id: customer.id },
-            data: {
-              qualifyingCompletedSessionsCount: count,
-              rewardEarned: count > 0 && count % 6 === 0,
-            },
+            data: { qualifyingCompletedSessionsCount: count },
           });
         }
       }

@@ -11,7 +11,6 @@ export interface ReportSession extends FinSession {
   invoiceNumber?: string | null;
   gstin?: string | null;
   discountType: string;
-  isFreeVisit: boolean;
   services: { serviceName: string; price: unknown; isCustom?: boolean }[];
   products: { productName: string; price: unknown; paymentMode: PaymentMode }[];
   customer: { createdAt: Date; qualifyingCompletedSessionsCount: number } | null;
@@ -67,7 +66,6 @@ export interface ReportModel {
     bills: number;
     discounts: number;
     avgBill: number;
-    freeHaircuts: number;
     trackedCustomers: number;
     newCustomers: number;
     returningCustomers: number;
@@ -100,7 +98,6 @@ export interface ReportModel {
     lifetimeVisits: number;
     isNew: boolean;
     lastVisit: Date;
-    untilFree: number;
   }[];
   bills: {
     no: string;
@@ -122,7 +119,6 @@ export interface ReportModel {
     tip: number;
     total: number;
     mode: string;
-    freeVisit: boolean;
     edited: boolean;
   }[];
   expenses: { at: Date; branch: string; type: string; description: string; employee: string; amount: number; mode: string; by: string }[];
@@ -283,8 +279,6 @@ export function buildReportModel(input: ReportInput): ReportModel {
         lifetimeVisits: lifetime,
         isNew: !!last.customer && dayKey(last.customer.createdAt) >= startKey,
         lastVisit: istWallClock(last.closedAt ?? last.createdAt),
-        // Paid visits still to go before the free haircut (visits 1–5 paid, the 6th free); 0 = the next one is free.
-        untilFree: 5 - (lifetime % 6),
       };
     })
     .sort((a, b) => b.spent - a.spent || a.name.localeCompare(b.name));
@@ -314,7 +308,6 @@ export function buildReportModel(input: ReportInput): ReportModel {
       tip: money(s.tipAmount),
       total: money(s.totalAmount),
       mode: s.paymentMode === PaymentMode.GPAY ? 'GPay' : 'Cash',
-      freeVisit: s.isFreeVisit,
       edited: s.isEdited,
     }));
 
@@ -353,7 +346,6 @@ export function buildReportModel(input: ReportInput): ReportModel {
       bills: sessions.length,
       discounts,
       avgBill: sessions.length ? round2(total.revenue / sessions.length) : 0,
-      freeHaircuts: sessions.reduce((a, s) => a + s.services.filter((l) => n(l.price) === 0).length, 0),
       trackedCustomers: customers.length,
       newCustomers: customers.filter((c) => c.isNew).length,
       returningCustomers: customers.filter((c) => !c.isNew).length,

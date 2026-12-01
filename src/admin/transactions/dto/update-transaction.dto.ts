@@ -2,6 +2,7 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 import { IsEnum, IsNumber, IsOptional, IsString, Min } from 'class-validator';
 import { Type, Transform } from 'class-transformer';
 import { PaymentMode } from '@prisma/client';
+import { ReceiptUrl } from '../../../common/receipt.js';
 
 export class UpdateTransactionDto {
   @ApiPropertyOptional({
@@ -31,4 +32,8 @@ export class UpdateTransactionDto {
   @IsOptional()
   @IsEnum(PaymentMode, { message: 'paymentMode must be CASH or GPAY.' })
   paymentMode?: PaymentMode;
+
+  @ApiPropertyOptional({ description: 'Picture of the bill; send an empty value to take it off' })
+  @ReceiptUrl()
+  receiptUrl?: string | null;
 }

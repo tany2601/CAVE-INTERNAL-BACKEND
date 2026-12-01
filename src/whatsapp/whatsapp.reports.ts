@@ -8,7 +8,7 @@ import { ReportExport } from './report-export.js';
 import { XLSX_MIME } from './report-xlsx.js';
 import type { TemplateHeader } from './whatsapp.client.js';
 import { WhatsappOutbox } from './whatsapp.outbox.js';
-import { cleanTimes, ReportSettings, ReportTimes, toMinutes, WhatsappSettings } from './whatsapp.settings.js';
+import { cleanTimes, ReportFormat, ReportSettings, ReportTimes, toMinutes, WhatsappSettings } from './whatsapp.settings.js';
 import { buildReportParams, Digest } from './whatsapp.format.js';
 import { reportRange } from './report-export.js';
 
@@ -102,7 +102,7 @@ export class WhatsappReports implements OnModuleInit, OnModuleDestroy {
       if (s.phones.length === 0) return 0;
       for (const due of dueReports(now, s)) {
         if (this.queued.has(due.key)) continue;
-        queued += await this.queue(due.key, due.kind, due.label, due.from, due.to, s.phones, WhatsappKind.REPORT, s.excel);
+        queued += await this.queue(due.key, due.kind, due.label, due.from, due.to, s.phones, WhatsappKind.REPORT, s.formats[due.kind]);
         this.queued.add(due.key);
       }
     } catch (e) {
@@ -120,7 +120,7 @@ export class WhatsappReports implements OnModuleInit, OnModuleDestroy {
   async sendTest(from?: string, to?: string): Promise<number> {
     const s = await this.settings.get();
     const range = reportRange(from, to);
-    return this.queue(`test:${Date.now()}`, 'daily', 'Test', range.from, range.to, s.phones, WhatsappKind.TEST, s.excel);
+    return this.queue(`test:${Date.now()}`, 'daily', 'Test', range.from, range.to, s.phones, WhatsappKind.TEST, s.formats.daily);
   }
 
   private async queue(
@@ -131,7 +131,7 @@ export class WhatsappReports implements OnModuleInit, OnModuleDestroy {
     to: string,
     phones: string[],
     messageKind: WhatsappKind = WhatsappKind.REPORT,
-    excel = false,
+    format: ReportFormat = 'text',
   ): Promise<number> {
     // Already queued (for example before a restart): don't build and upload the file again.
     if (messageKind === WhatsappKind.REPORT) {
@@ -142,10 +142,12 @@ export class WhatsappReports implements OnModuleInit, OnModuleDestroy {
     const params = buildReportParams(digest);
     // The full Excel report goes with the message; if it can't be made or uploaded, the text report still goes out.
     let header: TemplateHeader | undefined;
-    if (excel) {
+    let template = this.client.templates.report;
+    if (format === 'excel') {
       try {
         const { file, fileName } = await this.exporter.generate(from, to);
         header = { id: await this.client.uploadMedia(file, XLSX_MIME, fileName), kind: 'document', filename: fileName };
+        template = this.client.templates.reportFile;
       } catch (e) {
         this.logger.warn(`Excel report failed, sending the text report instead: ${(e as Error).message}`);
       }
@@ -156,7 +158,7 @@ export class WhatsappReports implements OnModuleInit, OnModuleDestroy {
         kind: messageKind,
         dedupeKey: `report:${key}:${phone}`,
         to: phone,
-        template: header ? this.client.templates.reportFile : this.client.templates.report,
+        template,
         params,
         header,
       });

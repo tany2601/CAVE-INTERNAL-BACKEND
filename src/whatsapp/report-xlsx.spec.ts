@@ -27,7 +27,6 @@ const sess = (o: Partial<ReportSession> & { id: string }): ReportSession => ({
   createdAt: at('2026-10-06', 9),
   closedAt: at('2026-10-06', 10),
   isEdited: false,
-  isFreeVisit: false,
   services: [],
   products: [],
   customer: { createdAt: at('2026-09-01', 5), qualifyingCompletedSessionsCount: 3 },
@@ -69,7 +68,6 @@ const input = (): ReportInput => ({
       closedAt: at('2026-10-05', 11),
       subtotal: 100,
       totalAmount: 100,
-      isFreeVisit: true,
       services: [
         { serviceName: 'Haircut', price: 0 },
         { serviceName: 'Beard Trim', price: 100 },
@@ -131,7 +129,6 @@ describe('report model', () => {
     expect(m.services[0]).toMatchObject({ name: 'Haircut', times: 2 });
     expect(m.services.find((s) => s.name === 'Haircut')).toMatchObject({ times: 2, free: 1, value: 300 });
     expect(m.products.map((p) => [p.name, p.qty, p.value])).toEqual([['Hair Wax', 1, 249.5], ['Comb', 1, 120]]);
-    expect(m.summary.freeHaircuts).toBe(1);
   });
 
   it('lists every bill and customer with the right details', () => {
@@ -139,8 +136,8 @@ describe('report model', () => {
     expect(Math.round(m.bills.reduce((a, b) => a + b.total, 0) * 100) / 100).toBe(899.55); // revenue + tips
     expect(m.bills.find((b) => b.no === '000002')?.services).toContain('Haircut (FREE)');
     expect(m.customers.map((c) => c.name)).toEqual(['Ravi Kumar', 'Meena']);
-    expect(m.customers[1]).toMatchObject({ phone: '9000000001', isNew: true, untilFree: 5 - (6 % 6) });
-    expect(m.customers[0]).toMatchObject({ isNew: false, visits: 1, untilFree: 2 });
+    expect(m.customers[1]).toMatchObject({ phone: '9000000001', isNew: true });
+    expect(m.customers[0]).toMatchObject({ isNew: false, visits: 1 });
     expect(m.summary).toMatchObject({ trackedCustomers: 2, newCustomers: 1, returningCustomers: 1, untrackedBills: 1 });
   });
 

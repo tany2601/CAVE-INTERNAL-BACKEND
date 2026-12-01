@@ -27,7 +27,6 @@ import { maskPhone, normalizeName } from '../../common/customer-match.js';
 import { gstTaxOf } from '../../admin/reports/finance.js';
 import { sortMenu } from '../../common/menu-order.js';
 import { toSetting } from '../../admin/discounts/discount-settings.js';
-import { isFreeVisitNext } from '../../common/loyalty.js';
 import {
   dayDate,
   dayKey,
@@ -38,7 +37,6 @@ import {
   ReportPeriod,
 } from '../../common/time.util.js';
 
-const LOYALTY_TARGET = 6;
 // Daily revenue target used for a stylist who has none set (override with DEFAULT_DAILY_TARGET).
 const DEFAULT_DAILY_TARGET = Number(process.env.DEFAULT_DAILY_TARGET) || 9000;
 
@@ -406,6 +404,7 @@ export class BranchOpsService {
         amount: Number(t.amount),
         paymentMode: t.paymentMode,
         employeeId: t.employeeId ?? null,
+        receiptUrl: t.receiptUrl ?? null,
         addedBy: t.createdBy?.name ?? 'Manager',
         createdAt: t.createdAt,
       })),
@@ -426,7 +425,7 @@ export class BranchOpsService {
     };
   }
 
-  /** Loyalty progress for the customer-facing loyalty screen. */
+  /** A customer's name and how many visits they have had. */
   /**
    * Customers saved with exactly this name (capital letters and extra spaces ignored) whose number starts with the
    * digits typed so far, newest first. Each comes as an id and a masked number (98*****345); the full number is
@@ -465,19 +464,12 @@ export class BranchOpsService {
       return {
         found: false,
         visitCount: 0,
-        loyaltyTarget: LOYALTY_TARGET,
-        rewardReady: false,
       };
     }
-    // Visits 1–5 are paid and the 6th has a free haircut, so the reward is "ready" after the 5th.
-    const count = customer.qualifyingCompletedSessionsCount;
-    const rewardReady = isFreeVisitNext(count);
     return {
       found: true,
       name: customer.name,
-      visitCount: count % LOYALTY_TARGET,
-      loyaltyTarget: LOYALTY_TARGET,
-      rewardReady,
+      visitCount: customer.qualifyingCompletedSessionsCount,
     };
   }
 
@@ -524,6 +516,7 @@ export class BranchOpsService {
         amount: dto.amount,
         paymentMode: dto.paymentMode as PaymentMode,
         employeeId: dto.employeeId ?? null,
+        receiptUrl: dto.receiptUrl ?? null,
         createdById: author.id,
       },
     });
@@ -535,6 +528,7 @@ export class BranchOpsService {
       amount: Number(tx.amount),
       paymentMode: tx.paymentMode,
       employeeId: tx.employeeId ?? null,
+      receiptUrl: tx.receiptUrl ?? null,
       addedBy: author.name,
       createdAt: tx.createdAt,
     };
@@ -564,7 +558,8 @@ export class BranchOpsService {
     if (books?.closedAt) {
       throw new ConflictException("Today's books are already closed.");
     }
-    const data: { description?: string; amount?: number; paymentMode?: PaymentMode } = {};
+    const data: { description?: string; amount?: number; paymentMode?: PaymentMode; receiptUrl?: string | null } = {};
+    if (dto.receiptUrl !== undefined) data.receiptUrl = dto.receiptUrl;
     if (dto.description !== undefined) data.description = dto.description;
     if (dto.amount !== undefined) data.amount = dto.amount;
     if (dto.paymentMode !== undefined) data.paymentMode = dto.paymentMode as PaymentMode;
@@ -576,6 +571,7 @@ export class BranchOpsService {
       amount: Number(updated.amount),
       paymentMode: updated.paymentMode,
       employeeId: updated.employeeId ?? null,
+      receiptUrl: updated.receiptUrl ?? null,
       addedBy: tx.createdBy.name,
       createdAt: updated.createdAt,
     };

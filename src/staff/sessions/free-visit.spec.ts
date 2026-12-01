@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { SessionStatus } from '@prisma/client';
 import { SessionsService } from './sessions.service.js';
-import { freeHaircutIndex, isFreeVisitNext, isHaircutName } from '../../common/loyalty.js';
+import { freeHaircutIndex, isHaircutName } from '../../common/loyalty.js';
 
 const reqUser = { branchId: 'b1', role: 'MANAGER' };
 const menu = [
@@ -11,9 +11,8 @@ const menu = [
   { id: 'p-combo', price: 700, service: { name: 'The Basic (Haircut + Hair Wash & Style + Beard Trim + Head Massage)' } },
 ];
 
-describe('free-haircut visit (every 6th)', () => {
-  it('knows which visit is free and which line is the haircut', () => {
-    expect([0, 1, 4, 5, 6, 10, 11].map(isFreeVisitNext)).toEqual([false, false, false, true, false, false, true]);
+describe('no free haircut (old free bills still edit the way they were issued)', () => {
+  it('knows which line is the haircut', () => {
     expect(isHaircutName('Haircut')).toBe(true);
     expect(isHaircutName('Haircut + Hair Wash & Style')).toBe(true);
     expect(isHaircutName('The Basic (Haircut + Beard Trim)')).toBe(false);
@@ -73,37 +72,29 @@ describe('free-haircut visit (every 6th)', () => {
     ...extra,
   });
 
-  it('closes the 6th visit with the haircut at 0 and the rest charged', async () => {
+  it('charges the full price on the 6th visit too, and keeps counting the visit', async () => {
     prisma.session.findUnique.mockResolvedValue(active(5));
     await service.closeSession(reqUser, 's1', dto(['p-hc', 'p-beard'], { tipAmount: 20 }) as any);
-    expect(created()).toEqual(expect.arrayContaining([expect.objectContaining({ serviceName: 'Haircut + Hair Wash & Style', price: 0 }), expect.objectContaining({ serviceName: 'Beard Trim & Shape', price: 100 })]));
-    expect(saved()).toMatchObject({ isFreeVisit: true, subtotal: 100, totalAmount: 120 });
+    expect(created().map((c) => c.price)).toEqual([150, 100]);
+    expect(saved()).toMatchObject({ subtotal: 250, totalAmount: 270 });
+    expect(tx.customer.update).toHaveBeenCalledWith({ where: { id: 'c1' }, data: { qualifyingCompletedSessionsCount: { increment: 1 } } });
   });
 
-  it('charges everything on a paid visit', async () => {
+  it('charges everything on any other visit', async () => {
     prisma.session.findUnique.mockResolvedValue(active(2));
     await service.closeSession(reqUser, 's1', dto(['p-hc', 'p-beard']) as any);
     expect(created().map((c) => c.price)).toEqual([150, 100]);
-    expect(saved()).toMatchObject({ isFreeVisit: false, subtotal: 250, totalAmount: 250 });
+    expect(saved()).toMatchObject({ subtotal: 250, totalAmount: 250 });
   });
 
-  it('never makes a combo package free, and a walk-in is never on a free visit', async () => {
-    prisma.session.findUnique.mockResolvedValue(active(5));
-    await service.closeSession(reqUser, 's1', dto(['p-combo']) as any);
-    expect(created()[0].price).toBe(700);
-    prisma.session.findUnique.mockResolvedValue({ ...active(5), customerId: null, customer: null });
-    await service.closeSession(reqUser, 's1', dto(['p-hc']) as any);
-    expect(saved()).toMatchObject({ isFreeVisit: false, subtotal: 150 });
-  });
-
-  it('frees the cheapest haircut only', async () => {
+  it('two haircuts on the 6th visit are both charged', async () => {
     prisma.session.findUnique.mockResolvedValue(active(5));
     await service.closeSession(reqUser, 's1', dto(['p-hc', 'p-hc2']) as any);
-    expect(created().map((c) => c.price)).toEqual([150, 0]);
-    expect(saved().subtotal).toBe(150);
+    expect(created().map((c) => c.price)).toEqual([150, 100]);
+    expect(saved().subtotal).toBe(250);
   });
 
-  it('a manager edit that adds the haircut later makes it 0 on a free visit', async () => {
+  it('an old free bill, edited, still has its haircut at 0', async () => {
     // Billed with a beard trim only, on the customer's free visit
     prisma.session.findUnique.mockResolvedValue({ id: 's1', branchId: 'b1', status: SessionStatus.COMPLETED, isFreeVisit: true });
     await service.editSession(reqUser, 's1', dto(['p-beard', 'p-hc'], { discountType: 'PERCENTAGE', discountValue: 10, tipAmount: 30 }) as any);
@@ -112,7 +103,7 @@ describe('free-haircut visit (every 6th)', () => {
     expect(saved()).toMatchObject({ subtotal: 100, discountAmount: 10, totalAmount: 120, isEdited: true });
   });
 
-  it('a manager edit on a paid visit charges the haircut', async () => {
+  it('an edit of a normal bill charges the haircut', async () => {
     prisma.session.findUnique.mockResolvedValue({ id: 's1', branchId: 'b1', status: SessionStatus.COMPLETED, isFreeVisit: false });
     await service.editSession(reqUser, 's1', dto(['p-beard', 'p-hc']) as any);
     expect(created().map((c) => c.price)).toEqual([100, 150]);
