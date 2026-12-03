@@ -342,4 +342,37 @@ export class AdminTransactionsService {
       transaction: this.formatTransactionOutput(updatedTx),
     };
   }
+
+  /** Removes an expense or advance. What it was is written to the audit trail in the same step, so it can be explained later. */
+  async deleteTransaction(id: string, actorId?: string) {
+    const tx = await this.prisma.branchTransaction.findUnique({
+      where: { id },
+      include: { branch: { select: { name: true } }, employee: { select: { name: true } }, createdBy: { select: { name: true } } },
+    });
+    if (!tx) throw new NotFoundException('Transaction not found.');
+    await this.prisma.$transaction([
+      this.prisma.auditLog.create({
+        data: {
+          actorId: actorId ?? null,
+          action: tx.type === 'EMPLOYEE_ADVANCE' ? 'DELETE_ADVANCE' : 'DELETE_EXPENSE',
+          entity: 'BranchTransaction',
+          entityId: tx.id,
+          branchId: tx.branchId,
+          detail: {
+            branch: tx.branch?.name ?? null,
+            type: tx.type,
+            description: tx.description,
+            amount: Number(tx.amount),
+            paymentMode: tx.paymentMode,
+            employee: tx.employee?.name ?? null,
+            receiptUrl: tx.receiptUrl ?? null,
+            addedBy: tx.createdBy?.name ?? null,
+            addedAt: tx.createdAt.toISOString(),
+          },
+        },
+      }),
+      this.prisma.branchTransaction.delete({ where: { id } }),
+    ]);
+    return { message: tx.type === 'EMPLOYEE_ADVANCE' ? 'Advance deleted.' : 'Expense deleted.' };
+  }
 }

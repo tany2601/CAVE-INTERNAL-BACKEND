@@ -41,4 +41,10 @@ export class AdminAccountantController {
   async monthly(@Query('from') from: string | undefined, @Query('to') to: string | undefined, @Query('branchId') branchId: string | undefined, @Res() res: Response) {
     this.send(res, await this.accountant.monthly(from, to, this.branch(branchId)));
   }
+
+  @Get('payments')
+  @ApiOperation({ summary: 'Expenses (with bill pictures), commission and tips (Excel) for one branch or all' })
+  async payments(@Query('from') from: string | undefined, @Query('to') to: string | undefined, @Query('branchId') branchId: string | undefined, @Res() res: Response) {
+    this.send(res, await this.accountant.payments(from, to, this.branch(branchId)));
+  }
 }

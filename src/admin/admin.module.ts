@@ -22,6 +22,8 @@ import { AdminAccountantController } from './reports/admin-accountant.controller
 import { AccountantReportService } from './reports/accountant-report.service.js';
 import { AdminSalaryPaymentsController } from './salary-payments/admin-salary-payments.controller.js';
 import { AdminSalaryPaymentsService } from './salary-payments/admin-salary-payments.service.js';
+import { AdminPayrollController } from './payroll/admin-payroll.controller.js';
+import { AdminPayrollService } from './payroll/admin-payroll.service.js';
 import { AdminChecklistController } from './checklist/admin-checklist.controller.js';
 import { AdminChecklistService } from './checklist/admin-checklist.service.js';
 import { AdminDiscountsController } from './discounts/admin-discounts.controller.js';
@@ -51,6 +53,7 @@ import { RolesGuard } from '../common/guards/roles.guard.js';
     AdminReportsController,
     AdminAccountantController,
     AdminSalaryPaymentsController,
+    AdminPayrollController,
     AdminChecklistController,
     AdminUploadsController,
     StaffReceiptsController,
@@ -70,6 +73,7 @@ import { RolesGuard } from '../common/guards/roles.guard.js';
     AdminReportsService,
     AccountantReportService,
     AdminSalaryPaymentsService,
+    AdminPayrollService,
     AdminChecklistService,
     AdminUploadsService,
     AdminProductsService,

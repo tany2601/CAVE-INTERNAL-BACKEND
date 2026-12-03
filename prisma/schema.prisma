@@ -370,6 +370,9 @@ model StaffPayout {
   kind        PayoutKind  @default(COMMISSION)
   amount      Decimal     @db.Decimal(10, 2)
   paymentMode PaymentMode
+  /// Set when the commission was paid together with the salary at month end: how that payment was made (it can be a
+  /// bank transfer, which paymentMode cannot say). Null for a payout handed over on the spot.
+  via         SalaryVia?
   forDate     DateTime    @db.Date
   note        String?
   createdAt   DateTime    @default(now())
@@ -387,6 +390,8 @@ model SalaryPayment {
   user      User      @relation(fields: [userId], references: [id], onDelete: Restrict)
   amount    Decimal   @db.Decimal(10, 2)
   via       SalaryVia @default(GPAY)
+  /// The month this pays for ("2026-12"). Null on older payments, which count for the month they were recorded in.
+  forMonth  String?
   note      String?
   createdAt DateTime  @default(now())
 
@@ -614,4 +619,19 @@ model BranchDiscount {
   productType  DiscountType @default(PERCENTAGE)
   productValue Decimal      @default(0.00) @db.Decimal(10, 2)
   updatedAt    DateTime     @updatedAt
+}
+
+/// A trail of money records an admin removed, so a deletion can always be explained later.
+model AuditLog {
+  id       String   @id @default(uuid())
+  at       DateTime @default(now())
+  actorId  String?
+  action   String
+  entity   String
+  entityId String
+  branchId String?
+  detail   Json
+
+  @@index([at])
+  @@index([entity, entityId])
 }

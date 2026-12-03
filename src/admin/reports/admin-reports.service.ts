@@ -129,7 +129,8 @@ export class AdminReportsService {
         }),
         this.prisma.salaryPayment.findMany({
           where: {
-            createdAt: { gte: monthStart },
+            // Payments for this month: marked for it, or (older records) recorded this month.
+            OR: [{ forMonth: dayKey().slice(0, 7) }, { forMonth: null, createdAt: { gte: monthStart } }],
             ...(query.branchId ? { branchId: query.branchId } : {}),
           },
           select: { amount: true },

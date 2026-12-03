@@ -27,6 +27,7 @@ import { maskPhone, normalizeName } from '../../common/customer-match.js';
 import { gstTaxOf } from '../../admin/reports/finance.js';
 import { sortMenu } from '../../common/menu-order.js';
 import { toSetting } from '../../admin/discounts/discount-settings.js';
+import { getPayrollSettings } from '../../common/payroll-settings.js';
 import {
   dayDate,
   dayKey,
@@ -422,6 +423,8 @@ export class BranchOpsService {
       // The billing screen starts with this discount when the admin has switched it on.
       discount: toSetting(discountRow),
       gst: gstConfig,
+      // Whether commission is paid on the spot or at month end with the salary (Admin → Team payroll).
+      payroll: await getPayrollSettings(this.prisma),
     };
   }
 
@@ -779,6 +782,10 @@ export class BranchOpsService {
 
     let amount = dto.amount;
     if (kind === PayoutKind.COMMISSION) {
+      // The admin can choose to pay commission once a month with the salary; then nothing is handed over on the spot.
+      if ((await getPayrollSettings(this.prisma)).commissionAtMonthEnd) {
+        throw new ConflictException('Commission is paid together with the salary at month end, so it cannot be paid on the spot.');
+      }
       // Commission keeps accruing after a payout (more customers, more revenue), so pay only what is
       // still owed: earned so far minus what was already handed over today.
       const [stats, paidRows] = await Promise.all([

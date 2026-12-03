@@ -3,6 +3,7 @@ import {
   Post,
   Get,
   Patch,
+  Delete,
   Body,
   Param,
   Query,
@@ -144,5 +145,16 @@ export class AdminTransactionsController {
     @Body() dto: UpdateTransactionDto,
   ) {
     return this.adminTransactionsService.updateTransaction(id, dto);
+  }
+
+  @Delete(':id')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Delete an expense or employee advance (kept in the audit trail)' })
+  @ApiParam({ name: 'id', description: 'UUID of the transaction' })
+  remove(@Param('id', new ParseUUIDPipe()) id: string, @Req() req: any) {
+    return this.adminTransactionsService.deleteTransaction(id, req.user?.id ?? req.user?.sub);
   }
 }
