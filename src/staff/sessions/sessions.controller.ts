@@ -311,9 +311,9 @@ export class SessionsController {
   @Roles('STYLIST', 'MANAGER')
   @ApiBearerAuth()
   @ApiOperation({
-    summary: 'Throw away a bill that was just started and never closed',
+    summary: 'Delete a session that was started by mistake and never billed',
     description:
-      'For a quick bill that was cancelled before it was billed: the session is removed completely (nothing is kept). Only an open session of your own branch that has no bill and was started within the last hour.',
+      'The session is removed completely: its service and product lines, any WhatsApp record, and the customer when that customer was added only for it. Only an open, never-billed session of your own branch.',
   })
   @ApiParam({ name: 'id', description: 'UUID of the open session' })
   async discardSession(

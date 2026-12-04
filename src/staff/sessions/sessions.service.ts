@@ -1085,31 +1085,42 @@ export class SessionsService {
   }
 
   /**
-   * Throws away a bill that was started and then cancelled before it was billed. Nothing is kept: no session, no
-   * line items. Only an open session of the caller's own branch that is not billed, has not counted towards
-   * loyalty and was started within the last hour, so a real customer's session can't be removed by mistake.
-   * (A billed session is voided with cancelSession instead, which keeps it for the audit trail.)
+   * Deletes a session that was started (or opened by mistake) and never billed. Nothing is kept: the session, every
+   * service and product line on it, any WhatsApp record for it, and the customer too when that customer was added
+   * only for this session. Only an open, never-billed session of the caller's own branch can be deleted this way.
+   * (A billed session is voided with cancelSession instead, which keeps it so the invoice numbers stay in order.)
    */
   async discardSession(reqUser: any, sessionId: string) {
     const { branchId } = await this.resolveBranchContext(reqUser);
     const session = await this.prisma.session.findUnique({ where: { id: sessionId } });
-    if (!session) return { message: 'Nothing to discard.' }; // already gone
+    if (!session) return { message: 'Nothing to delete.' }; // already gone
     if (session.branchId !== branchId) {
       throw new ForbiddenException('Access denied: Cannot modify sessions belonging to another branch.');
     }
-    const fresh = Date.now() - new Date(session.createdAt).getTime() < 60 * 60 * 1000;
-    if (session.status !== SessionStatus.ACTIVE || session.isLoyaltyCounted || !fresh) {
-      throw new BadRequestException('Only a bill that was just started and not billed can be discarded.');
+    if (session.status !== SessionStatus.ACTIVE || session.isLoyaltyCounted) {
+      throw new BadRequestException('Only a session that has not been billed can be deleted. A billed session is voided instead.');
     }
-    const removed = await this.prisma.session.deleteMany({
-      where: { id: sessionId, status: SessionStatus.ACTIVE, isLoyaltyCounted: false },
+    await this.prisma.$transaction(async (tx) => {
+      const removed = await tx.session.deleteMany({
+        where: { id: sessionId, status: SessionStatus.ACTIVE, isLoyaltyCounted: false },
+      });
+      if (removed.count === 0) return; // billed or removed by someone else in the meantime
+      // Lines (services, products) go with the session; anything the bill queue holds for it goes too.
+      await tx.whatsappMessage.deleteMany({ where: { sessionId } });
+      // A customer added only for this session (created just before it, no visits, no other session) goes too. A
+      // returning customer, or one who already existed, stays.
+      if (session.customerId) {
+        await tx.customer.deleteMany({
+          where: {
+            id: session.customerId,
+            qualifyingCompletedSessionsCount: 0,
+            sessions: { none: {} },
+            createdAt: { gte: new Date(session.createdAt.getTime() - 10 * 60_000) },
+          },
+        });
+      }
     });
-    // A customer that was added only for this bill (no other visit) goes too, so nothing about the cancelled
-    // bill is left behind. A returning customer has other sessions (or visits counted) and stays.
-    if (removed.count > 0 && session.customerId) {
-      await this.prisma.customer.deleteMany({ where: { id: session.customerId, qualifyingCompletedSessionsCount: 0, sessions: { none: {} } } });
-    }
-    return { message: 'Bill discarded.' };
+    return { message: 'Session deleted.' };
   }
 
   /** Voids a session (kept for audit as CANCELLED) and rolls back its loyalty credit. */

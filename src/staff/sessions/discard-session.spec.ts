@@ -3,7 +3,7 @@ import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { SessionStatus } from '@prisma/client';
 import { SessionsService } from './sessions.service.js';
 
-describe('discarding a bill that was started and cancelled', () => {
+describe('deleting a session that was started by mistake', () => {
   const stylist = { branchId: 'b1', role: 'STYLIST' };
   let prisma: any;
   let service: SessionsService;
@@ -17,7 +17,9 @@ describe('discarding a bill that was started and cancelled', () => {
       branch: { findUnique: vi.fn().mockResolvedValue({ id: 'b1', name: 'B', isActive: true }) },
       session: { findUnique: vi.fn(), deleteMany: vi.fn().mockResolvedValue({ count: 1 }) },
       customer: { deleteMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      whatsappMessage: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
     };
+    prisma.$transaction = vi.fn(async (fn: any) => fn(prisma));
     service = new SessionsService(prisma);
   });
 
@@ -30,7 +32,17 @@ describe('discarding a bill that was started and cancelled', () => {
   it('also removes a customer that was added only for this bill, never one who has other visits', async () => {
     open({ customerId: 'c1' });
     await service.discardSession(stylist, 's1');
-    expect(prisma.customer.deleteMany).toHaveBeenCalledWith({ where: { id: 'c1', qualifyingCompletedSessionsCount: 0, sessions: { none: {} } } });
+    const where = prisma.customer.deleteMany.mock.calls[0][0].where;
+    expect(where).toMatchObject({ id: 'c1', qualifyingCompletedSessionsCount: 0, sessions: { none: {} } });
+    // only a customer created around the time of this session, never one who already existed
+    expect(where.createdAt.gte).toBeInstanceOf(Date);
+  });
+
+  it('removes any WhatsApp record for the session too, and has no age limit', async () => {
+    open({ createdAt: new Date(Date.now() - 30 * 3600_000) });
+    await service.discardSession(stylist, 's1');
+    expect(prisma.whatsappMessage.deleteMany).toHaveBeenCalledWith({ where: { sessionId: 's1' } });
+    expect(prisma.session.deleteMany).toHaveBeenCalled();
   });
 
   it('is fine when it is already gone', async () => {
@@ -39,10 +51,10 @@ describe('discarding a bill that was started and cancelled', () => {
     expect(prisma.session.deleteMany).not.toHaveBeenCalled();
   });
 
-  it("won't touch another branch's session, a billed one, or an old one", async () => {
+  it("won't touch another branch's session or a billed one", async () => {
     open({ branchId: 'other' });
     await expect(service.discardSession(stylist, 's1')).rejects.toThrow(ForbiddenException);
-    for (const over of [{ status: SessionStatus.COMPLETED }, { isLoyaltyCounted: true }, { createdAt: new Date(Date.now() - 2 * 3600_000) }]) {
+    for (const over of [{ status: SessionStatus.COMPLETED }, { isLoyaltyCounted: true }]) {
       open(over);
       await expect(service.discardSession(stylist, 's1')).rejects.toThrow(BadRequestException);
     }
