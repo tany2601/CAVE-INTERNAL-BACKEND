@@ -28,14 +28,14 @@ export class AdminPayrollController {
   }
 
   @Get('settings')
-  @ApiOperation({ summary: 'How commission is paid: on the spot or at month end with the salary' })
+  @ApiOperation({ summary: 'How each branch pays commission: on the spot or at month end with the salary' })
   settings() {
     return this.payroll.settings();
   }
 
   @Put('settings')
-  @ApiOperation({ summary: 'Choose how commission is paid' })
+  @ApiOperation({ summary: 'Choose how one branch pays commission' })
   saveSettings(@Body() dto: PayrollSettingsDto) {
-    return this.payroll.saveSettings(dto);
+    return this.payroll.saveSettings(dto.branchId, dto.commissionAtMonthEnd);
   }
 }

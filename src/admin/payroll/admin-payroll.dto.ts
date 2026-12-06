@@ -51,7 +51,11 @@ export class PayMonthDto {
 }
 
 export class PayrollSettingsDto {
-  @ApiProperty({ description: 'Pay commission once a month with the salary instead of on the spot.' })
+  @ApiProperty({ description: 'The branch this applies to.' })
+  @IsUUID('4', { message: 'branchId must be a valid UUID v4.' })
+  branchId!: string;
+
+  @ApiProperty({ description: 'Pay this branch\'s commission once a month with the salary instead of on the spot.' })
   @IsBoolean()
   commissionAtMonthEnd!: boolean;
 }

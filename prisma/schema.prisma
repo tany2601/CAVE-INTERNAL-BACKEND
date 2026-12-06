@@ -38,6 +38,9 @@ model Branch {
   invoicePrefix String?         @unique
   // Revenue goal for the month, shown on admin branch cards.
   monthlyTarget Float           @default(0)
+  /// False (the standard): the manager hands commission to stylists on the spot. True: commission is not paid on the
+  /// spot; it is paid once a month with the salary (Admin → Employees).
+  commissionAtMonthEnd Boolean  @default(false)
   managerId     String?
   manager       User?           @relation("BranchManager", fields: [managerId], references: [id], onDelete: SetNull)
   isActive      Boolean         @default(true)

@@ -4,7 +4,7 @@ import { buildPayroll } from './payroll.js';
 import { AdminPayrollService } from './admin-payroll.service.js';
 
 const staff = (over: any = {}) => ({
-  id: 'u1', name: 'Ajmal', branchId: 'b1', branch: 'CAVE Karkala', role: 'STYLIST', photoUrl: null, monthlySalary: 20000,
+  id: 'u1', name: 'Ajmal', branchId: 'b1', branch: 'CAVE Karkala', role: 'STYLIST', photoUrl: null, commissionAtMonthEnd: true, monthlySalary: 20000,
   commissionModel: 'FLAT_PERCENTAGE', flatCommissionPercentage: 10, commissionSlabs: [], ...over,
 });
 const bill = (total: number, tip: number, cgst = 0, id = 'u1') => ({ stylistId: id, totalAmount: total, tipAmount: tip, gstServicesCgst: cgst, gstServicesSgst: cgst, gstProductsCgst: 0, gstProductsSgst: 0 });
@@ -72,13 +72,12 @@ describe('paying a month: salary and commission together', () => {
     const prisma: any = {
       user: {
         findUnique: vi.fn().mockResolvedValue({ id: 'u1', name: 'Ajmal', isActive: true, branchId: 'b1', role: { name: 'STYLIST' } }),
-        findMany: vi.fn().mockResolvedValue([{ ...staff(), branch: { name: 'CAVE Karkala' }, role: { name: 'STYLIST' }, commissionSlabs: [] }]),
+        findMany: vi.fn().mockResolvedValue([{ ...staff(), branch: { name: 'CAVE Karkala', commissionAtMonthEnd: true }, role: { name: 'STYLIST' }, commissionSlabs: [] }]),
       },
       session: { findMany: vi.fn().mockResolvedValue([bill(10000, 0)]) }, // 10% → 1000 earned
       branchTransaction: { findMany: vi.fn().mockResolvedValue([]) },
       salaryPayment: { findMany: vi.fn().mockResolvedValue([]), create: vi.fn(async ({ data }: any) => { created.salary.push(data); return { ...data, amount: data.amount }; }) },
       staffPayout: { findMany: vi.fn().mockResolvedValue(over.paid ?? []), create: vi.fn(async ({ data }: any) => { created.payout.push(data); return { ...data, amount: data.amount }; }) },
-      appSetting: { findUnique: vi.fn().mockResolvedValue({ value: { commissionAtMonthEnd: true } }) },
       $transaction: vi.fn(async (fn: any) => fn(prisma)),
     };
     return { service: new AdminPayrollService(prisma), created, prisma };
@@ -115,5 +114,39 @@ describe('paying a month: salary and commission together', () => {
     await expect(service.payMonth({ userId: 'u1', month: '2999-01', salaryAmount: 1, via: 'CASH' } as any)).rejects.toThrow(/not started/);
     prisma.user.findUnique.mockResolvedValue({ id: 'a1', isActive: true, branchId: null, role: { name: 'ADMIN' } });
     await expect(service.payMonth({ userId: 'a1', month: prevMonth, salaryAmount: 1, via: 'CASH' } as any)).rejects.toThrow(/invalid/i);
+  });
+});
+
+describe('how commission is paid is chosen for each branch', () => {
+  const branches = [
+    { id: 'b1', name: 'CAVE Karkala', commissionAtMonthEnd: false },
+    { id: 'b2', name: 'CAVE BTM Layout', commissionAtMonthEnd: false },
+  ];
+  const make = () => {
+    const prisma: any = {
+      branch: {
+        findMany: vi.fn(async () => branches.map((b) => ({ ...b }))),
+        findUnique: vi.fn(async ({ where }: any) => branches.find((b) => b.id === where.id) ?? null),
+        update: vi.fn(async ({ where, data }: any) => { Object.assign(branches.find((b) => b.id === where.id)!, data); }),
+      },
+    };
+    return { service: new AdminPayrollService(prisma), prisma };
+  };
+
+  it('changing one branch leaves the other alone', async () => {
+    const { service, prisma } = make();
+    const r = await service.saveSettings('b2', true);
+    expect(prisma.branch.update).toHaveBeenCalledWith({ where: { id: 'b2' }, data: { commissionAtMonthEnd: true } });
+    expect(r.branches.map((b) => [b.name, b.commissionAtMonthEnd])).toEqual([['CAVE Karkala', false], ['CAVE BTM Layout', true]]);
+  });
+
+  it('an unknown branch is refused', async () => {
+    const { service } = make();
+    await expect(service.saveSettings('nope', true)).rejects.toThrow(/Branch not found/);
+  });
+
+  it('each payroll row carries its own branch\'s choice', () => {
+    const { rows } = buildPayroll({ staff: [staff({ commissionAtMonthEnd: false }), staff({ id: 'u2', name: 'Bilal', commissionAtMonthEnd: true })], sessions: [], advances: [], salaryPayments: [], payouts: [] });
+    expect(rows.map((r) => r.commissionAtMonthEnd)).toEqual([false, true]);
   });
 });

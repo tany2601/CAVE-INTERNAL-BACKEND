@@ -22,6 +22,8 @@ export interface PayrollStaff {
   branch: string;
   role: string;
   photoUrl: string | null;
+  /** This branch pays commission at month end, with the salary. */
+  commissionAtMonthEnd: boolean;
   monthlySalary: unknown;
   commissionModel: unknown;
   flatCommissionPercentage?: unknown;
@@ -44,6 +46,7 @@ export interface PayrollRow {
   branch: string;
   role: string;
   photoUrl: string | null;
+  commissionAtMonthEnd: boolean;
   customers: number;
   /** Minutes in the chair on completed bills, and the same as "2h 15m". */
   minutesWorked: number;
@@ -63,7 +66,7 @@ export interface PayrollRow {
   toPayWithCommission: number;
 }
 
-export function buildPayroll(input: PayrollInput): { rows: PayrollRow[]; totals: Omit<PayrollRow, 'id' | 'name' | 'branchId' | 'branch' | 'role' | 'photoUrl'> } {
+export function buildPayroll(input: PayrollInput): { rows: PayrollRow[]; totals: Omit<PayrollRow, 'id' | 'name' | 'branchId' | 'branch' | 'role' | 'photoUrl' | 'commissionAtMonthEnd'> } {
   const rows: PayrollRow[] = input.staff.map((u) => {
     const mine = input.sessions.filter((s) => s.stylistId === u.id);
     const sales = mine.reduce(
@@ -91,6 +94,7 @@ export function buildPayroll(input: PayrollInput): { rows: PayrollRow[]; totals:
       branch: u.branch,
       role: u.role,
       photoUrl: u.photoUrl,
+      commissionAtMonthEnd: u.commissionAtMonthEnd,
       customers: mine.length,
       minutesWorked: minutes,
       time: formatMinutes(minutes),

@@ -2,7 +2,6 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { PayoutKind, Prisma, SessionStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { addDaysToKey, dayDate, dayKey, dayStart } from '../../common/time.util.js';
-import { getPayrollSettings, PayrollSettings, savePayrollSettings } from '../../common/payroll-settings.js';
 import { buildPayroll, PayrollRow } from './payroll.js';
 import { PayMonthDto } from './admin-payroll.dto.js';
 
@@ -14,12 +13,21 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 export class AdminPayrollService {
   constructor(private readonly prisma: PrismaService) {}
 
-  settings(): Promise<PayrollSettings> {
-    return getPayrollSettings(this.prisma);
+  /** How each branch pays commission: on the spot, or at month end with the salary. */
+  async settings() {
+    const branches = await this.prisma.branch.findMany({
+      where: { isActive: true },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true, name: true, commissionAtMonthEnd: true },
+    });
+    return { branches };
   }
 
-  saveSettings(v: PayrollSettings): Promise<PayrollSettings> {
-    return savePayrollSettings(this.prisma, v);
+  async saveSettings(branchId: string, commissionAtMonthEnd: boolean) {
+    const branch = await this.prisma.branch.findUnique({ where: { id: branchId }, select: { id: true } });
+    if (!branch) throw new NotFoundException('Branch not found.');
+    await this.prisma.branch.update({ where: { id: branchId }, data: { commissionAtMonthEnd } });
+    return this.settings();
   }
 
   /** First and last day (IST) of a month, and the instant range that covers it. */
@@ -38,7 +46,7 @@ export class AdminPayrollService {
     const monthFrom = new Date(`${first}T00:00:00Z`);
     const monthTo = new Date(`${last}T00:00:00Z`);
 
-    const [staff, sessions, advances, salaryRows, payouts, settings] = await Promise.all([
+    const [staff, sessions, advances, salaryRows, payouts] = await Promise.all([
       this.prisma.user.findMany({
         where: {
           isActive: true,
@@ -46,7 +54,7 @@ export class AdminPayrollService {
           ...(branchId ? { branchId } : {}),
           ...(onlyUserId ? { id: onlyUserId } : {}),
         },
-        include: { branch: { select: { name: true } }, role: { select: { name: true } }, commissionSlabs: true },
+        include: { branch: { select: { name: true, commissionAtMonthEnd: true } }, role: { select: { name: true } }, commissionSlabs: true },
         orderBy: [{ branchId: 'asc' }, { name: 'asc' }],
       }),
       this.prisma.session.findMany({
@@ -68,7 +76,6 @@ export class AdminPayrollService {
         where: { forDate: { gte: monthFrom, lte: monthTo }, ...(branchId ? { branchId } : {}) },
         select: { userId: true, kind: true, amount: true, paymentMode: true, via: true },
       }),
-      this.settings(),
     ]);
 
     const built = buildPayroll({
@@ -79,6 +86,7 @@ export class AdminPayrollService {
         branch: u.branch?.name ?? '',
         role: u.role.name,
         photoUrl: u.photoUrl,
+        commissionAtMonthEnd: u.branch?.commissionAtMonthEnd ?? false,
         monthlySalary: u.monthlySalary,
         commissionModel: u.commissionModel,
         flatCommissionPercentage: u.flatCommissionPercentage,
@@ -96,7 +104,8 @@ export class AdminPayrollService {
       lastDay: last,
       // Commission for a month can be paid once the month is over (on its last day or after).
       commissionPayable: last <= today,
-      commissionAtMonthEnd: settings.commissionAtMonthEnd,
+      // True when any branch shown pays commission at month end.
+      commissionAtMonthEnd: built.rows.some((r) => r.commissionAtMonthEnd),
       ...built,
     };
   }
