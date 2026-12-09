@@ -102,3 +102,23 @@ export class MonthlyReportQueryDto extends BranchScopeQueryDto {
   @Max(12)
   month?: number;
 }
+
+export class CustomerStylistsQueryDto {
+  @ApiPropertyOptional({ description: 'Only visits at this branch' })
+  @IsOptional()
+  @IsUUID('4')
+  branchId?: string;
+
+  @ApiPropertyOptional({ enum: ['az', 'newest', 'oldest'], default: 'newest', description: 'A–Z by name, or by last visit (newest or oldest first)' })
+  @IsOptional()
+  @IsIn(['az', 'newest', 'oldest'])
+  sort?: 'az' | 'newest' | 'oldest';
+
+  @ApiPropertyOptional({ default: 10, minimum: 1, maximum: 200 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(200)
+  limit?: number;
+}

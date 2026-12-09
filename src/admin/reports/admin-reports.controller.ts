@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AdminReportsService } from './admin-reports.service.js';
 import {
   BranchScopeQueryDto,
+  CustomerStylistsQueryDto,
   CustomersReportQueryDto,
   MonthlyReportQueryDto,
   ReportRangeQueryDto,
@@ -53,6 +54,12 @@ export class AdminReportsController {
   @ApiOperation({ summary: 'Customer directory with spend, visits and favourite service' })
   getCustomers(@Query() query: CustomersReportQueryDto) {
     return this.reports.getCustomers(query);
+  }
+
+  @Get('customer-stylists')
+  @ApiOperation({ summary: 'Repeat customers: the branches they visit and how many times each stylist has served them' })
+  getCustomerStylists(@Query() query: CustomerStylistsQueryDto) {
+    return this.reports.getCustomerStylists(query);
   }
 
   @Get('retention')

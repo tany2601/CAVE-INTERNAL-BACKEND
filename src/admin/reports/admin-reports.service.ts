@@ -3,12 +3,14 @@ import { PaymentMode, SessionStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import {
   BranchScopeQueryDto,
+  CustomerStylistsQueryDto,
   CustomersReportQueryDto,
   MonthlyReportQueryDto,
   ReportRangeQueryDto,
   SessionsReportQueryDto,
 } from './dto/report-queries.dto.js';
 import { RevenueSummaryQueryDto } from './dto/revenue-summary-query.dto.js';
+import { buildRepeatCustomers, VisitGroup } from './customer-stylists.js';
 import {
   aggregateFinance,
   FinPayout,
@@ -39,6 +41,51 @@ const MONTH_NAMES = [
 @Injectable()
 export class AdminReportsService {
   constructor(private readonly prisma: PrismaService) {}
+
+  // ── Repeat customers and their stylists ──────────────────────────
+
+  /**
+   * Customers with two or more visits, with the stylists they have had (all time). `limit` pages the list; `total` is how
+   * many repeat customers there are in the branch chosen.
+   */
+  async getCustomerStylists(query: CustomerStylistsQueryDto) {
+    const rows = await this.prisma.session.groupBy({
+      by: ['customerId', 'branchId', 'stylistId'],
+      where: {
+        status: SessionStatus.COMPLETED,
+        customerId: { not: null },
+        // a visit = a bill with at least one service
+        services: { some: {} },
+        ...(query.branchId ? { branchId: query.branchId } : {}),
+      },
+      _count: { _all: true },
+      _min: { closedAt: true, createdAt: true },
+      _max: { closedAt: true, createdAt: true },
+    });
+    const groups: VisitGroup[] = rows.map((r) => ({
+      customerId: r.customerId as string,
+      branchId: r.branchId,
+      stylistId: r.stylistId,
+      visits: r._count._all,
+      firstVisit: (r._min.closedAt ?? r._min.createdAt) as Date,
+      lastVisit: (r._max.closedAt ?? r._max.createdAt) as Date,
+    }));
+    const ids = [...new Set(groups.map((g) => g.customerId))];
+    const [customers, branches, stylists] = await Promise.all([
+      this.prisma.customer.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, phone: true } }),
+      this.prisma.branch.findMany({ select: { id: true, name: true } }),
+      this.prisma.user.findMany({ where: { id: { in: [...new Set(groups.map((g) => g.stylistId).filter((x): x is string => !!x))] } }, select: { id: true, name: true } }),
+    ]);
+    const all = buildRepeatCustomers(
+      groups,
+      new Map(customers.map((c) => [c.id, { name: c.name, phone: c.phone }])),
+      new Map(branches.map((b) => [b.id, b.name])),
+      new Map(stylists.map((s) => [s.id, s.name])),
+      query.sort ?? 'newest',
+    );
+    const limit = query.limit ?? 10;
+    return { total: all.length, data: all.slice(0, limit) };
+  }
 
   // ── shared loaders ────────────────────────────────────────────────
 
