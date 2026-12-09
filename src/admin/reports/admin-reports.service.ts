@@ -38,6 +38,20 @@ const MONTH_NAMES = [
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
 
+/** A customer's stylists with their visit counts, highest first; visits with no stylist recorded come last. */
+export function stylistCounts(
+  counts: Map<string | null, { visits: number; last: Date | null }>,
+  names: Map<string, string>,
+): { name: string; visits: number }[] {
+  const named = [...counts.entries()]
+    .filter(([id]) => id !== null)
+    .map(([id, v]) => ({ name: names.get(id as string) ?? 'Former staff', visits: v.visits, last: v.last?.getTime() ?? 0 }))
+    .sort((a, b) => b.visits - a.visits || b.last - a.last || a.name.localeCompare(b.name))
+    .map(({ name, visits }) => ({ name, visits }));
+  const none = counts.get(null);
+  return none ? [...named, { name: 'No stylist recorded', visits: none.visits }] : named;
+}
+
 @Injectable()
 export class AdminReportsService {
   constructor(private readonly prisma: PrismaService) {}
@@ -386,10 +400,16 @@ export class AdminReportsService {
         invoiceNumber: true,
         totalAmount: true,
         tipAmount: true,
+        stylistId: true,
         services: { select: { serviceName: true } },
       },
       orderBy: { closedAt: 'asc' },
     });
+    const stylistRows = await this.prisma.user.findMany({
+      where: { id: { in: [...new Set(sessions.map((s) => s.stylistId).filter((x): x is string => !!x))] } },
+      select: { id: true, name: true },
+    });
+    const stylistName = new Map(stylistRows.map((u) => [u.id, u.name]));
     const customers = await this.prisma.customer.findMany({
       where: { id: { in: [...new Set(sessions.map((s) => s.customerId as string))] } },
     });
@@ -408,6 +428,8 @@ export class AdminReportsService {
         firstVisit: Date | null;
         lastBranchId: string;
         services: Map<string, number>;
+        /** How many visits each stylist served (null: no stylist recorded) and when they last did. */
+        stylists: Map<string | null, { visits: number; last: Date | null }>;
         /** Every visit with when the session started and when the bill was made. */
         visitLog: {
           id: string;
@@ -431,6 +453,7 @@ export class AdminReportsService {
         firstVisit: null,
         lastBranchId: '',
         services: new Map(),
+        stylists: new Map(),
         visitLog: [],
       });
     for (const s of sessions) {
@@ -443,6 +466,8 @@ export class AdminReportsService {
       p.lastVisit = s.closedAt;
       p.lastBranchId = s.branchId;
       for (const svc of s.services) p.services.set(svc.serviceName, (p.services.get(svc.serviceName) ?? 0) + 1);
+      const sty = p.stylists.get(s.stylistId) ?? { visits: 0, last: null };
+      p.stylists.set(s.stylistId, { visits: sty.visits + 1, last: s.closedAt ?? sty.last });
       p.visitLog.push({
         id: s.id,
         startedAt: s.startedAt ?? s.createdAt,
@@ -453,11 +478,11 @@ export class AdminReportsService {
         services: [...new Set(s.services.map((x) => x.serviceName))].join(', '),
       });
     }
-    return { profiles: [...profiles.values()], branchName };
+    return { profiles: [...profiles.values()], branchName, stylistName };
   }
 
   async getCustomers(query: CustomersReportQueryDto) {
-    const { profiles, branchName } = await this.customerProfiles(query.branchId);
+    const { profiles, branchName, stylistName } = await this.customerProfiles(query.branchId);
     const stats = {
       totalProfiles: profiles.length,
       returning: profiles.filter((p) => p.visits > 1).length,
@@ -499,6 +524,8 @@ export class AdminReportsService {
           [...p.services.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '—',
         lastVisit: p.lastVisit,
         branch: branchName.get(p.lastBranchId) ?? '',
+        // Every stylist this customer has had, most visits first (a tie goes to the more recent one).
+        stylists: stylistCounts(p.stylists, stylistName),
         // The most recent visits first: when each session started and when its bill was generated.
         visitLog: [...p.visitLog].reverse().slice(0, 20),
       })),

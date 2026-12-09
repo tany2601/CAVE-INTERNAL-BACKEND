@@ -60,3 +60,19 @@ describe('repeat customers and their stylists', () => {
     expect(r[0].topStylist?.name).toBe('Former staff');
   });
 });
+
+import { stylistCounts } from './admin-reports.service.js';
+
+describe('stylists in the customer directory', () => {
+  it('highest first, the more recent one wins a tie, and visits with no stylist come last', () => {
+    const names = new Map([['s1', 'AFZAL'], ['s2', 'Sami']]);
+    const counts = new Map<string | null, { visits: number; last: Date | null }>([
+      ['s2', { visits: 1, last: new Date('2026-11-25') }],
+      [null, { visits: 1, last: new Date('2026-11-01') }],
+      ['s1', { visits: 2, last: new Date('2026-11-20') }],
+    ]);
+    expect(stylistCounts(counts, names)).toEqual([{ name: 'AFZAL', visits: 2 }, { name: 'Sami', visits: 1 }, { name: 'No stylist recorded', visits: 1 }]);
+    counts.set('s2', { visits: 2, last: new Date('2026-12-01') });
+    expect(stylistCounts(counts, names).map((s) => s.name)).toEqual(['Sami', 'AFZAL', 'No stylist recorded']);
+  });
+});

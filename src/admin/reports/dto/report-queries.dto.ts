@@ -114,11 +114,11 @@ export class CustomerStylistsQueryDto {
   @IsIn(['az', 'newest', 'oldest'])
   sort?: 'az' | 'newest' | 'oldest';
 
-  @ApiPropertyOptional({ default: 10, minimum: 1, maximum: 200 })
+  @ApiPropertyOptional({ default: 10, minimum: 1, maximum: 500 })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  @Max(200)
+  @Max(500)
   limit?: number;
 }
