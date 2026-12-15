@@ -164,7 +164,7 @@ export class AdminReportsService {
     const monthStart = periodRange('THIS_MONTH').start as Date;
     const weekStart = periodRange('THIS_WEEK').start as Date;
 
-    const [branches, sessions, monthSessions, weekSessions, transactions, payouts, active, staff, salaryPayments] =
+    const [branches, sessions, monthSessions, weekSessions, transactions, periodTransactions, payouts, active, staff, salaryPayments] =
       await Promise.all([
         this.prisma.branch.findMany({
           where: { isActive: true, ...(query.branchId ? { id: query.branchId } : {}) },
@@ -174,6 +174,7 @@ export class AdminReportsService {
         this.loadSessions(monthStart, null, query.branchId),
         this.loadSessions(weekStart, null, query.branchId),
         this.loadTransactions(monthStart, null, query.branchId),
+        this.loadTransactions(start, end, query.branchId),
         this.loadPayouts(start, end, query.branchId),
         this.prisma.session.groupBy({
           by: ['branchId'],
@@ -199,6 +200,8 @@ export class AdminReportsService {
       ]);
 
     const total = aggregateFinance(sessions, [], payouts);
+    // The money for the chosen period: what came in, what went out, and where what is left is (cash and GPay).
+    const money = aggregateFinance(sessions, periodTransactions, payouts);
     const activeByBranch = new Map(active.map((a) => [a.branchId, a._count._all]));
     const salaryBill = staff.reduce((a, s) => a + n(s.monthlySalary), 0);
     const advances = transactions
@@ -232,6 +235,14 @@ export class AdminReportsService {
         // Product-only sales are not customers, so they stay out of the average ticket.
         avgTicket: total.customers ? round2((total.revenue - total.productOnlyRevenue) / total.customers) : 0,
         activeNow: [...activeByBranch.values()].reduce((a, b) => a + b, 0),
+      },
+      money: {
+        revenue: money.revenue,
+        expenses: round2(money.expenses + money.advances),
+        revenueAfterExpenses: money.revenueAfterExpenses,
+        netInHand: money.netInHand,
+        cashInHand: money.cashInHand,
+        gpayInHand: money.gpayInHand,
       },
       payroll: {
         month: `${MONTH_NAMES[Number(nowKey.slice(5, 7)) - 1]} ${nowKey.slice(0, 4)}`,

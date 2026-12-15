@@ -37,36 +37,50 @@ export function cleanTimes(v?: Partial<ReportTimes> | null): ReportTimes {
 
 export const toMinutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 
-/** How each scheduled report goes out: a text message (cave_report), or the same message with the Excel file (cave_report_file). */
-export type ReportFormat = 'text' | 'excel';
-
-export interface ReportFormats {
-  daily: ReportFormat;
-  weekly: ReportFormat;
-  monthly: ReportFormat;
+/** One number that gets reports, and what the admin chose to send to it. */
+export interface ReportRecipient {
+  /** WhatsApp number (country code + number). */
+  phone: string;
+  daily: boolean;
+  weekly: boolean;
+  monthly: boolean;
+  /** Send the Excel file with the message (cave_report_file), or the text message only (cave_report). */
+  excel: boolean;
 }
 
-export const DEFAULT_FORMATS: ReportFormats = { daily: 'excel', weekly: 'excel', monthly: 'excel' };
+export const MAX_RECIPIENTS = 5;
+
+/** Valid, de-duplicated recipients; anything that is not a number is dropped. */
+export function cleanRecipients(v: unknown): ReportRecipient[] {
+  if (!Array.isArray(v)) return [];
+  const out: ReportRecipient[] = [];
+  for (const r of v as Partial<ReportRecipient>[]) {
+    const phone = typeof r?.phone === 'string' ? toWhatsappNumber(r.phone) : null;
+    if (!phone || out.some((o) => o.phone === phone)) continue;
+    out.push({ phone, daily: r.daily !== false, weekly: r.weekly !== false, monthly: r.monthly !== false, excel: r.excel !== false });
+  }
+  return out;
+}
 
 /**
- * The saved formats. Settings saved before each report had its own choice had one yes/no for the Excel file
- * (`legacyExcel`), which becomes the starting point for all three.
+ * Settings saved before each number had its own choices: every number got every report, and the Excel file was a
+ * per-report choice (or, older still, one yes/no). A number keeps the Excel file if any report had it.
  */
-export function cleanFormats(v?: Partial<Record<keyof ReportFormats, unknown>> | null, legacyExcel?: boolean): ReportFormats {
-  const start: ReportFormat = legacyExcel === false ? 'text' : 'excel';
-  const one = (x: unknown): ReportFormat => (x === 'text' || x === 'excel' ? x : start);
-  return { daily: one(v?.daily), weekly: one(v?.weekly), monthly: one(v?.monthly) };
+export function legacyRecipients(v: { phones?: unknown; formats?: Record<string, unknown>; excel?: boolean }): ReportRecipient[] {
+  const phones = Array.isArray(v.phones) ? v.phones.filter((p): p is string => typeof p === 'string') : [];
+  const f = v.formats;
+  const excel = f ? ['daily', 'weekly', 'monthly'].some((k) => f[k] !== 'text') : v.excel !== false;
+  return cleanRecipients(phones.map((phone) => ({ phone, daily: true, weekly: true, monthly: true, excel })));
 }
 
 export interface ReportSettings {
-  /** WhatsApp numbers (country code + number) that receive the reports. */
-  phones: string[];
+  /** The numbers that receive reports, each with its own reports and format. */
+  recipients: ReportRecipient[];
+  /** Whether each report is sent at all (the numbers choose from the ones that are on). */
   daily: boolean;
   weekly: boolean;
   monthly: boolean;
   times: ReportTimes;
-  /** For each report: text only, or text with the Excel file. */
-  formats: ReportFormats;
 }
 
 const KEY = 'whatsapp.reports';
@@ -139,21 +153,20 @@ export class WhatsappSettings {
   async get(): Promise<ReportSettings> {
     const row = await this.prisma.appSetting.findUnique({ where: { key: KEY } });
     if (row) {
-      const v = row.value as Partial<ReportSettings>;
+      const v = row.value as Partial<ReportSettings> & { phones?: unknown; formats?: Record<string, unknown>; excel?: boolean };
       return {
-        phones: Array.isArray(v.phones) ? v.phones.filter((p): p is string => typeof p === 'string') : [],
+        recipients: Array.isArray(v.recipients) ? cleanRecipients(v.recipients) : legacyRecipients(v),
         daily: v.daily !== false,
         weekly: v.weekly !== false,
         monthly: v.monthly !== false,
         times: cleanTimes(v.times),
-        formats: cleanFormats(v.formats, (v as { excel?: boolean }).excel),
       };
     }
     const fromEnv = (this.config.get<string>('ADMIN_WHATSAPP') ?? '')
       .split(',')
       .map((p) => toWhatsappNumber(p))
       .filter((p): p is string => !!p);
-    return { phones: fromEnv, daily: true, weekly: true, monthly: true, times: DEFAULT_TIMES, formats: DEFAULT_FORMATS };
+    return { recipients: fromEnv.map((phone) => ({ phone, daily: true, weekly: true, monthly: true, excel: true })), daily: true, weekly: true, monthly: true, times: DEFAULT_TIMES };
   }
 
   async save(settings: ReportSettings): Promise<ReportSettings> {

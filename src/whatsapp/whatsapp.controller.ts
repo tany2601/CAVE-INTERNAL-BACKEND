@@ -11,7 +11,7 @@ import { WhatsappClient } from './whatsapp.client.js';
 import { WhatsappOffers } from './whatsapp.offers.js';
 import { WhatsappOutbox } from './whatsapp.outbox.js';
 import { WhatsappReports } from './whatsapp.reports.js';
-import { cleanFormats, cleanTimes, WhatsappSettings } from './whatsapp.settings.js';
+import { cleanTimes, MAX_RECIPIENTS, ReportRecipient, WhatsappSettings } from './whatsapp.settings.js';
 import { WhatsappSuppression } from './whatsapp.suppression.js';
 import { WhatsappWebhook } from './whatsapp.webhook.js';
 import { toWhatsappNumber } from './whatsapp.format.js';
@@ -26,26 +26,27 @@ class ReportTimesDto {
   @IsString() @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'Use a time like 09:00.' }) monthlyTime!: string;
 }
 
-class ReportFormatsDto {
-  @IsIn(['text', 'excel']) daily!: 'text' | 'excel';
-  @IsIn(['text', 'excel']) weekly!: 'text' | 'excel';
-  @IsIn(['text', 'excel']) monthly!: 'text' | 'excel';
+class RecipientDto {
+  @IsString() @MaxLength(20) phone!: string;
+  @IsBoolean() daily!: boolean;
+  @IsBoolean() weekly!: boolean;
+  @IsBoolean() monthly!: boolean;
+  /** Send the Excel file with the message, or the text message only. */
+  @IsBoolean() excel!: boolean;
 }
 
 class SaveReportSettingsDto {
   @IsArray()
-  @ArrayMaxSize(5)
-  @IsString({ each: true })
-  phones!: string[];
+  @ArrayMaxSize(MAX_RECIPIENTS)
+  @ValidateNested({ each: true })
+  @Type(() => RecipientDto)
+  recipients!: RecipientDto[];
 
   @IsBoolean() daily!: boolean;
   @IsBoolean() weekly!: boolean;
   @IsBoolean() monthly!: boolean;
   /** When each report goes out (Indian time). Left out: keep what is saved. */
   @IsOptional() @ValidateNested() @Type(() => ReportTimesDto) times?: ReportTimesDto;
-
-  /** How each report goes out: text only, or text with the Excel file. Left out: keep what is saved. */
-  @IsOptional() @ValidateNested() @Type(() => ReportFormatsDto) formats?: ReportFormatsDto;
 
   /** How bills are sent: off, automatically through the Business API, or by hand from the staff app. */
   @IsIn(['off', 'api', 'manual']) mode!: 'off' | 'api' | 'manual';
@@ -107,12 +108,11 @@ export class WhatsappController {
       configured: this.client.isConfigured(),
       mode: delivery.mode,
       billFormat: delivery.billFormat,
-      phones: s.phones.map(display),
+      recipients: s.recipients.map((r) => ({ ...r, phone: display(r.phone) })),
       daily: s.daily,
       weekly: s.weekly,
       monthly: s.monthly,
       times: s.times,
-      formats: s.formats,
       templates: this.client.templates,
     };
   }
@@ -120,13 +120,15 @@ export class WhatsappController {
   @Put()
   @ApiOperation({ summary: 'Choose the numbers and which reports are sent' })
   async save(@Body() dto: SaveReportSettingsDto) {
-    const phones: string[] = [];
-    for (const raw of dto.phones.filter((p) => p.trim() !== '')) {
-      const n = toWhatsappNumber(raw);
-      if (!n) throw new BadRequestException(`"${raw}" is not a valid mobile number.`);
-      if (!phones.includes(n)) phones.push(n);
+    const recipients: ReportRecipient[] = [];
+    for (const r of dto.recipients.filter((x) => x.phone.trim() !== '')) {
+      const phone = toWhatsappNumber(r.phone);
+      if (!phone) throw new BadRequestException(`"${r.phone}" is not a valid mobile number.`);
+      if (recipients.some((o) => o.phone === phone)) continue;
+      if (!r.daily && !r.weekly && !r.monthly) throw new BadRequestException(`Pick at least one report for ${r.phone}.`);
+      recipients.push({ phone, daily: r.daily, weekly: r.weekly, monthly: r.monthly, excel: r.excel });
     }
-    await this.settings.save({ phones, daily: dto.daily, weekly: dto.weekly, monthly: dto.monthly, times: cleanTimes(dto.times ?? (await this.settings.get()).times), formats: cleanFormats(dto.formats ?? (await this.settings.get()).formats) });
+    await this.settings.save({ recipients, daily: dto.daily, weekly: dto.weekly, monthly: dto.monthly, times: cleanTimes(dto.times ?? (await this.settings.get()).times) });
     await this.settings.saveDelivery({ mode: dto.mode, billFormat: dto.billFormat });
     return this.status();
   }
@@ -142,7 +144,7 @@ export class WhatsappController {
       throw new BadRequestException('Switch on "Automatic" to send reports.');
     }
     const s = await this.settings.get();
-    if (s.phones.length === 0) throw new BadRequestException('Add a WhatsApp number first.');
+    if (s.recipients.length === 0) throw new BadRequestException('Add a WhatsApp number first.');
     const queued = await this.reports.sendTest(dto?.from, dto?.to);
     await this.outbox.flush();
     return { queued };

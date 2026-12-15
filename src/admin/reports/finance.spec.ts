@@ -163,3 +163,41 @@ describe('formatMinutes', () => {
     expect(old.revenue).toBe(1450);
   });
 });
+
+describe('money in hand: revenue, after expenses, cash and GPay', () => {
+  const sessions = [
+    // ₹1,000 by cash with a ₹100 tip (total ₹1,100), ₹600 by GPay with a ₹50 tip (total ₹650)
+    session({ subtotal: 1000, tipAmount: 100, totalAmount: 1100, paymentMode: PaymentMode.CASH, services: [{ serviceName: 'Cut', price: 1000 }] }),
+    session({ subtotal: 600, tipAmount: 50, totalAmount: 650, paymentMode: PaymentMode.GPAY, services: [{ serviceName: 'Cut', price: 600 }] }),
+  ];
+  const tx = [
+    { branchId: 'b1', type: 'GENERAL_EXPENSE' as const, amount: 200, paymentMode: PaymentMode.CASH, createdAt: new Date() },
+    { branchId: 'b1', type: 'GENERAL_EXPENSE' as const, amount: 50, paymentMode: PaymentMode.GPAY, createdAt: new Date() },
+    { branchId: 'b1', type: 'EMPLOYEE_ADVANCE' as const, amount: 100, paymentMode: PaymentMode.GPAY, createdAt: new Date() },
+  ];
+  const payouts = [
+    { branchId: 'b1', kind: 'COMMISSION' as const, amount: 150, paymentMode: PaymentMode.CASH, forDate: new Date() },
+    { branchId: 'b1', kind: 'TIP_WITHDRAWAL' as const, amount: 80, paymentMode: PaymentMode.GPAY, forDate: new Date() },
+  ];
+  const f = aggregateFinance(sessions, tx, payouts);
+
+  it('revenue after expenses leaves out tips and staff payouts', () => {
+    expect(f.revenue).toBe(1600);
+    expect(f.revenueAfterExpenses).toBe(1250); // 1600 − 200 − 50 − 100
+  });
+
+  it('cash and GPay in hand are what was collected minus what went out in that same way', () => {
+    expect(f.cashInHand).toBe(750); // 1100 − 200 expense − 150 commission
+    expect(f.gpayInHand).toBe(420); // 650 − 50 expense − 100 advance − 80 tips
+  });
+
+  it('cash in hand + GPay in hand is always the net in hand', () => {
+    expect(f.netInHand).toBe(1170); // 1600 + 150 tips − 250 expenses − 100 advance − 150 commission − 80 tips paid
+    expect(f.cashInHand + f.gpayInHand).toBe(f.netInHand);
+  });
+
+  it('with nothing recorded everything is zero', () => {
+    const z = aggregateFinance([], [], []);
+    expect([z.cashInHand, z.gpayInHand, z.revenueAfterExpenses, z.netInHand]).toEqual([0, 0, 0, 0]);
+  });
+});

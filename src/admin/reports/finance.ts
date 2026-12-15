@@ -124,6 +124,14 @@ export interface Finance {
   tipWithdrawals: number;
   /** revenue + tips − expenses − advances − commission paid − tip withdrawals */
   netInHand: number;
+  /** Revenue minus expenses and advances (tips and staff payouts left out). */
+  revenueAfterExpenses: number;
+  /**
+   * Where the net in hand is: cash collected minus cash that went out (expenses, advances, commission and tips paid in
+   * cash), and the same for GPay. The two always add up to netInHand.
+   */
+  cashInHand: number;
+  gpayInHand: number;
 }
 
 export const emptyFinance = (): Finance => ({
@@ -150,6 +158,9 @@ export const emptyFinance = (): Finance => ({
   commissionPaid: 0,
   tipWithdrawals: 0,
   netInHand: 0,
+  revenueAfterExpenses: 0,
+  cashInHand: 0,
+  gpayInHand: 0,
 });
 
 export function aggregateFinance(
@@ -193,19 +204,30 @@ export function aggregateFinance(
   f.productSales = round2(f.productSalesCash + f.productSalesGpay);
   // Service revenue is whatever is left of revenue after products, so the two always add up to the paisa.
   f.serviceRevenue = Math.max(0, round2(round2(f.revenue) - f.productSales));
+  let outCash = 0; // everything handed out in cash: expenses, advances, commission, tips
+  let outGpay = 0;
+  const out = (mode: PaymentMode, amount: number) => {
+    if (mode === PaymentMode.GPAY) outGpay += amount;
+    else outCash += amount;
+  };
   for (const t of transactions) {
     if (t.type === 'EMPLOYEE_ADVANCE') f.advances += n(t.amount);
     else if (t.paymentMode === PaymentMode.GPAY) f.expensesGpay += n(t.amount);
     else f.expensesCash += n(t.amount);
+    out(t.paymentMode, n(t.amount));
   }
   f.gstTotal = round2(f.gstCgst) + round2(f.gstSgst);
   f.expenses = f.expensesCash + f.expensesGpay;
   for (const p of payouts) {
     if (p.kind === 'TIP_WITHDRAWAL') f.tipWithdrawals += n(p.amount);
     else f.commissionPaid += n(p.amount);
+    out(p.paymentMode, n(p.amount));
   }
   f.netInHand =
     f.revenue + f.tips - f.expenses - f.advances - f.commissionPaid - f.tipWithdrawals;
+  f.revenueAfterExpenses = f.revenue - f.expenses - f.advances;
+  f.cashInHand = f.cashCollected - outCash;
+  f.gpayInHand = f.gpayCollected - outGpay;
   for (const k of Object.keys(f) as (keyof Finance)[]) f[k] = round2(f[k]);
   return f;
 }
