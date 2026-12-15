@@ -8,7 +8,7 @@ import { ReportExport } from './report-export.js';
 import { XLSX_MIME } from './report-xlsx.js';
 import type { TemplateHeader } from './whatsapp.client.js';
 import { WhatsappOutbox } from './whatsapp.outbox.js';
-import { cleanTimes, ReportRecipient, ReportSettings, ReportTimes, toMinutes, WhatsappSettings } from './whatsapp.settings.js';
+import { cleanTimes, ReportFormat, ReportRecipient, ReportSettings, ReportTimes, toMinutes, WhatsappSettings } from './whatsapp.settings.js';
 import { buildReportParams, Digest } from './whatsapp.format.js';
 import { reportRange } from './report-export.js';
 
@@ -103,7 +103,7 @@ export class WhatsappReports implements OnModuleInit, OnModuleDestroy {
       for (const due of dueReports(now, s)) {
         if (this.queued.has(due.key)) continue;
         const to = s.recipients.filter((r) => r[due.kind]);
-        if (to.length > 0) queued += await this.queue(due.key, due.kind, due.label, due.from, due.to, to, WhatsappKind.REPORT);
+        if (to.length > 0) queued += await this.queue(due.key, due.kind, due.label, due.from, due.to, to, WhatsappKind.REPORT, s.formats[due.kind]);
         this.queued.add(due.key);
       }
     } catch (e) {
@@ -121,7 +121,7 @@ export class WhatsappReports implements OnModuleInit, OnModuleDestroy {
   async sendTest(from?: string, to?: string): Promise<number> {
     const s = await this.settings.get();
     const range = reportRange(from, to);
-    return this.queue(`test:${Date.now()}`, 'daily', 'Test', range.from, range.to, s.recipients, WhatsappKind.TEST);
+    return this.queue(`test:${Date.now()}`, 'daily', 'Test', range.from, range.to, s.recipients, WhatsappKind.TEST, s.formats.daily);
   }
 
   private async queue(
@@ -132,7 +132,10 @@ export class WhatsappReports implements OnModuleInit, OnModuleDestroy {
     to: string,
     recipients: ReportRecipient[],
     messageKind: WhatsappKind = WhatsappKind.REPORT,
+    format: ReportFormat = 'excel',
   ): Promise<number> {
+    // The report's own choice, then each number's: a number gets the file only if both allow it.
+    const wantsFile = (r: ReportRecipient) => format === 'excel' && r.excel;
     // Already queued (for example before a restart): don't build and upload the file again.
     if (messageKind === WhatsappKind.REPORT) {
       const have = await this.prisma.whatsappMessage.count({ where: { dedupeKey: { startsWith: `report:${key}:` } } });
@@ -142,7 +145,7 @@ export class WhatsappReports implements OnModuleInit, OnModuleDestroy {
     const params = buildReportParams(digest);
     // The full Excel report goes with the message; if it can't be made or uploaded, the text report still goes out.
     let header: TemplateHeader | undefined;
-    if (recipients.some((r) => r.excel)) {
+    if (recipients.some(wantsFile)) {
       try {
         const { file, fileName } = await this.exporter.generate(from, to);
         header = { id: await this.client.uploadMedia(file, XLSX_MIME, fileName), kind: 'document', filename: fileName };
@@ -152,7 +155,7 @@ export class WhatsappReports implements OnModuleInit, OnModuleDestroy {
     }
     let n = 0;
     for (const r of recipients) {
-      const withFile = r.excel && !!header;
+      const withFile = wantsFile(r) && !!header;
       const ok = await this.outbox.enqueue({
         kind: messageKind,
         dedupeKey: `report:${key}:${r.phone}`,

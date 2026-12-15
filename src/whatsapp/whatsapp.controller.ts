@@ -11,7 +11,7 @@ import { WhatsappClient } from './whatsapp.client.js';
 import { WhatsappOffers } from './whatsapp.offers.js';
 import { WhatsappOutbox } from './whatsapp.outbox.js';
 import { WhatsappReports } from './whatsapp.reports.js';
-import { cleanTimes, MAX_RECIPIENTS, ReportRecipient, WhatsappSettings } from './whatsapp.settings.js';
+import { cleanFormats, cleanTimes, MAX_RECIPIENTS, ReportRecipient, WhatsappSettings } from './whatsapp.settings.js';
 import { WhatsappSuppression } from './whatsapp.suppression.js';
 import { WhatsappWebhook } from './whatsapp.webhook.js';
 import { toWhatsappNumber } from './whatsapp.format.js';
@@ -24,6 +24,12 @@ class ReportTimesDto {
   @IsString() @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'Use a time like 09:00.' }) weeklyTime!: string;
   @IsInt() @Min(1) @Max(28) monthlyDay!: number;
   @IsString() @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'Use a time like 09:00.' }) monthlyTime!: string;
+}
+
+class ReportFormatsDto {
+  @IsIn(['text', 'excel']) daily!: 'text' | 'excel';
+  @IsIn(['text', 'excel']) weekly!: 'text' | 'excel';
+  @IsIn(['text', 'excel']) monthly!: 'text' | 'excel';
 }
 
 class RecipientDto {
@@ -47,6 +53,9 @@ class SaveReportSettingsDto {
   @IsBoolean() monthly!: boolean;
   /** When each report goes out (Indian time). Left out: keep what is saved. */
   @IsOptional() @ValidateNested() @Type(() => ReportTimesDto) times?: ReportTimesDto;
+
+  /** How each report goes out: text only, or text with the Excel file. Left out: keep what is saved. */
+  @IsOptional() @ValidateNested() @Type(() => ReportFormatsDto) formats?: ReportFormatsDto;
 
   /** How bills are sent: off, automatically through the Business API, or by hand from the staff app. */
   @IsIn(['off', 'api', 'manual']) mode!: 'off' | 'api' | 'manual';
@@ -113,6 +122,7 @@ export class WhatsappController {
       weekly: s.weekly,
       monthly: s.monthly,
       times: s.times,
+      formats: s.formats,
       templates: this.client.templates,
     };
   }
@@ -128,7 +138,7 @@ export class WhatsappController {
       if (!r.daily && !r.weekly && !r.monthly) throw new BadRequestException(`Pick at least one report for ${r.phone}.`);
       recipients.push({ phone, daily: r.daily, weekly: r.weekly, monthly: r.monthly, excel: r.excel });
     }
-    await this.settings.save({ recipients, daily: dto.daily, weekly: dto.weekly, monthly: dto.monthly, times: cleanTimes(dto.times ?? (await this.settings.get()).times) });
+    await this.settings.save({ recipients, daily: dto.daily, weekly: dto.weekly, monthly: dto.monthly, times: cleanTimes(dto.times ?? (await this.settings.get()).times), formats: cleanFormats(dto.formats ?? (await this.settings.get()).formats) });
     await this.settings.saveDelivery({ mode: dto.mode, billFormat: dto.billFormat });
     return this.status();
   }

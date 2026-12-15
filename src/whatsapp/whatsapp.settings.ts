@@ -48,6 +48,22 @@ export interface ReportRecipient {
   excel: boolean;
 }
 
+/** How each scheduled report goes out: a text message, or the message with the Excel file. A number can still opt out of the file. */
+export type ReportFormat = 'text' | 'excel';
+
+export interface ReportFormats {
+  daily: ReportFormat;
+  weekly: ReportFormat;
+  monthly: ReportFormat;
+}
+
+export const DEFAULT_FORMATS: ReportFormats = { daily: 'excel', weekly: 'excel', monthly: 'excel' };
+
+export function cleanFormats(v?: Partial<Record<keyof ReportFormats, unknown>> | null): ReportFormats {
+  const one = (x: unknown): ReportFormat => (x === 'text' || x === 'excel' ? x : 'excel');
+  return { daily: one(v?.daily), weekly: one(v?.weekly), monthly: one(v?.monthly) };
+}
+
 export const MAX_RECIPIENTS = 5;
 
 /** Valid, de-duplicated recipients; anything that is not a number is dropped. */
@@ -81,6 +97,8 @@ export interface ReportSettings {
   weekly: boolean;
   monthly: boolean;
   times: ReportTimes;
+  /** For each report: text only, or text with the Excel file. */
+  formats: ReportFormats;
 }
 
 const KEY = 'whatsapp.reports';
@@ -160,13 +178,14 @@ export class WhatsappSettings {
         weekly: v.weekly !== false,
         monthly: v.monthly !== false,
         times: cleanTimes(v.times),
+        formats: cleanFormats(v.formats),
       };
     }
     const fromEnv = (this.config.get<string>('ADMIN_WHATSAPP') ?? '')
       .split(',')
       .map((p) => toWhatsappNumber(p))
       .filter((p): p is string => !!p);
-    return { recipients: fromEnv.map((phone) => ({ phone, daily: true, weekly: true, monthly: true, excel: true })), daily: true, weekly: true, monthly: true, times: DEFAULT_TIMES };
+    return { recipients: fromEnv.map((phone) => ({ phone, daily: true, weekly: true, monthly: true, excel: true })), daily: true, weekly: true, monthly: true, times: DEFAULT_TIMES, formats: DEFAULT_FORMATS };
   }
 
   async save(settings: ReportSettings): Promise<ReportSettings> {

@@ -21,7 +21,7 @@ describe('what each number gets', () => {
   let enqueue: ReturnType<typeof vi.fn>;
   let uploadMedia: ReturnType<typeof vi.fn>;
   let generate: ReturnType<typeof vi.fn>;
-  const build = (recipients: ReportRecipient[]) => {
+  const build = (recipients: ReportRecipient[], formats = { daily: 'excel', weekly: 'excel', monthly: 'excel' }) => {
     const prisma: any = {
       branch: { findMany: vi.fn().mockResolvedValue([{ id: 'b1', name: 'CAVE Karkala' }]) },
       session: { findMany: vi.fn().mockResolvedValue([]) },
@@ -31,7 +31,7 @@ describe('what each number gets', () => {
     };
     const client: any = { templates, isConfigured: () => true, uploadMedia };
     const outbox: any = { enqueue };
-    const settings: any = { get: vi.fn().mockResolvedValue({ recipients, daily: true, weekly: true, monthly: true }) };
+    const settings: any = { get: vi.fn().mockResolvedValue({ recipients, daily: true, weekly: true, monthly: true, formats }) };
     const exporter: any = { generate };
     return new WhatsappReports(prisma, client, outbox, settings, exporter);
   };
@@ -61,6 +61,12 @@ describe('what each number gets', () => {
     expect(enqueue.mock.calls[0][0]).toMatchObject({ to: '919845012345', template: 'cave_report_file' });
     expect(enqueue.mock.calls[1][0]).toMatchObject({ to: '919900011111', template: 'cave_report' });
     expect(enqueue.mock.calls[1][0].header).toBeUndefined();
+  });
+
+  it('a report set to text goes as text to everyone, even numbers that like Excel', async () => {
+    await build([R('919845012345')], { daily: 'text', weekly: 'excel', monthly: 'excel' }).sendTest('2026-12-01', '2026-12-01');
+    expect(generate).not.toHaveBeenCalled();
+    expect(enqueue.mock.calls[0][0]).toMatchObject({ template: 'cave_report' });
   });
 
   it('falls back to the text report when the Excel file cannot be made or uploaded', async () => {
